@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Rekap & Cek QR Faktur Pajak</title>
+  <script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 14px; background: #f6f7f9; color: #111; }
+    .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    video { width: 100%; max-height: 290px; background: #0f172a; border-radius: 8px; display: block; }
+    button, .btn-label { padding: 10px 14px; border: 0; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-primary { background: #0f62fe; color: #fff; }
+    .btn-sec { background: #e5e7eb; color: #111; }
+    .btn-danger { background: #fee2e2; color: #991b1b; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .ok { color: #0a7a28; font-weight: 700; }
+    .warn { color: #b45309; font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px 6px; text-align: left; }
+    .num { text-align: right; white-space: nowrap; }
+    textarea, select { width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 8px; box-sizing: border-box; font-family: inherit; }
+    textarea { min-height: 72px; }
+    .hint { font-size: 12px; color: #475569; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 style="margin:0 0 8px;">Rekap &amp; Cek QR Faktur Pajak</h2>
+    <video id="video" playsinline webkit-playsinline muted autoplay></video>
+
+    <div class="row">
+      <button id="btnStart" class="btn-primary">Nyalakan Kamera</button>
+      <button id="btnStop" class="btn-danger" disabled>Matikan Kamera</button>
+      <button id="btnSnap" class="btn-sec" disabled>Scan Frame Sekarang</button>
+      <label class="btn-label btn-sec">
+        Upload Foto QR
+        <input id="fileInput" type="file" accept="image/*" hidden />
+      </label>
+      <button id="btnCsv" class="btn-sec" disabled>Export CSV</button>
+      <button id="btnClear" class="btn-sec">Hapus Semua</button>
+    </div>
+
+    <div class="row" style="align-items:center;">
+      <label for="cameraSelect" style="font-size:13px;font-weight:600;">Pilih Kamera:</label>
+      <select id="cameraSelect" style="max-width:320px;">
+        <option value="">Otomatis (Kamera Belakang)</option>
+      </select>
+    </div>
+
+    <p id="status">Status: Siap. Pastikan dibuka lewat HTTPS (mis. GitHub Pages) lalu tekan Nyalakan Kamera.</p>
+    <p class="hint">Jika kamera tetap gagal di HP: buka di Chrome (bukan in-app browser), cek Izin Situs &gt; Kamera &gt; Izinkan, atau gunakan Upload Foto QR.</p>
+  </div>
+
+  <div class="card">
+    <label for="manualQr"><strong>Input / Paste Manual String QR (opsional)</strong></label>
+    <textarea id="manualQr" placeholder="PRIMA TATA SOLUS#0028822948013000#SUPRA PRIMATAMA #0019670249073000#04002600542073965#16-12-2026#20.075.000,00#2.409.000,00#0,00#APPROVED"></textarea>
+    <div class="row">
+      <button id="btnManual" class="btn-primary">Cek &amp; Tambah ke Listing</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div id="summary">Total: 0 faktur | DPP: 0 | Est. Harga Jual (11/12): 0 | PPN: 0</div>
+    <div style="overflow-x:auto;margin-top:8px;">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Tanggal</th>
+            <th>No. Faktur</th>
+            <th>Penjual &rarr; Pembeli</th>
+            <th class="num">DPP</th>
+            <th class="num">Est. Harga Jual (11/12)</th>
+            <th class="num">PPN</th>
+            <th class="num">Selisih PPN 12%</th>
+            <th>Status Cek</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <canvas id="canvas" hidden></canvas>
+
+  <script>
+    const STORAGE_KEY = "faktur_qr_records_v1";
+    let records = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    let stream = null;
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const statusEl = document.getElementById("status");
+    const tbody = document.getElementById("tbody");
+    const summaryEl = document.getElementById("summary");
+    const cameraSelect = document.getElementById("cameraSelect");
+    const btnStart = document.getElementById("btnStart");
+    const btnStop = document.getElementById("btnStop");
+    const btnSnap = document.getElementById("btnSnap");
+    const btnCsv = document.getElementById("btnCsv");
+
+    const fmt = (n) => new Intl.NumberFormat("id-ID").format(n);
+
+    function parseRupiah(raw) {
+      if (!raw) return null;
+      const clean = String(raw).trim()
+        .replace(/,\d{1,2}$/, "")
+        .replace(/\./g, "")
+        .replace(/\s+/g, "");
+      const num = Number(clean);
+      return Number.isFinite(num) ? num : null;
+    }
+
+    function parseAndCheck(rawQr) {
+      const parts = String(rawQr).trim().split("#");
+      if (parts.length < 9) return null;
+
+      const penjual = parts[0].trim();
+      const pembeli = parts[2].trim();
+      const nomorFaktur = parts[4].trim();
+      const tanggal = parts[5].trim();
+      const dpp = parseRupiah(parts[6]);
+      const ppn = parseRupiah(parts[7]);
+      const ppnbm = parseRupiah(parts[8]) ?? 0;
+      const status = (parts[9] || "").trim();
+
+      if (dpp === null || ppn === null) return null;
+
+      const estHargaJual = Math.round(dpp * 12 / 11);
+      const ppn12 = Math.round(dpp * 0.12);
+      const selisih12 = ppn - ppn12;
+      const cocok12 = Math.abs(selisih12) <= 2;
+
+      const ppn11 = Math.round(dpp * 0.11);
+      const cocok11 = Math.abs(ppn - ppn11) <= 2;
+
+      const isApproved = status.toUpperCase() === "APPROVED";
+      const valid = (cocok12 || cocok11) && isApproved;
+      const catatan = cocok12 && isApproved
+        ? "VALID (11/12 & 12%)"
+        : cocok12
+          ? "CEK STATUS"
+          : cocok11
+            ? "VALID (Fallback 11%)"
+            : `SELISIH (${fmt(selisih12)})`;
+
+      return {
+        tanggal, nomorFaktur, penjual, pembeli,
+        dpp, estHargaJual, ppn, ppnbm, status,
+        selisih12, valid, catatan
+      };
+    }
+
+    function render() {
+      tbody.innerHTML = "";
+      records.forEach((r, idx) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${idx + 1}</td>
+          <td>${r.tanggal}</td>
+          <td>${r.nomorFaktur}</td>
+          <td>${r.penjual} &rarr; ${r.pembeli}</td>
+          <td class="num">${fmt(r.dpp)}</td>
+          <td class="num">${fmt(r.estHargaJual)}</td>
+          <td class="num">${fmt(r.ppn)}</td>
+          <td class="num">${fmt(r.selisih12)}</td>
+          <td class="${r.valid ? "ok" : "warn"}">${r.catatan}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      const totDpp = records.reduce((a, b) => a + b.dpp, 0);
+      const totEst = records.reduce((a, b) => a + b.estHargaJual, 0);
+      const totPpn = records.reduce((a, b) => a + b.ppn, 0);
+      summaryEl.textContent =
+        `Total: ${records.length} faktur | DPP: ${fmt(totDpp)} | Est. Harga Jual (11/12): ${fmt(totEst)} | PPN: ${fmt(totPpn)}`;
+      btnCsv.disabled = records.length === 0;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+    }
+
+    function addQr(rawQr) {
+      const rec = parseAndCheck(rawQr);
+      if (!rec) {
+        statusEl.textContent = "Status: QR tidak sesuai format faktur (#).";
+        return;
+      }
+      if (records.some(x => x.nomorFaktur === rec.nomorFaktur)) {
+        statusEl.textContent = `Status: Duplikat — No. Faktur ${rec.nomorFaktur} sudah ada.`;
+        return;
+      }
+      records.unshift(rec);
+      render();
+      statusEl.textContent = `Status: Tersimpan ${rec.nomorFaktur} (${rec.catatan}).`;
+    }
+
+    function scanImageData(imgSource) {
+      const w = imgSource.videoWidth || imgSource.naturalWidth || imgSource.width;
+      const h = imgSource.videoHeight || imgSource.naturalHeight || imgSource.height;
+      if (!w || !h) return null;
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(imgSource, 0, 0, w, h);
+      const imageData = ctx.getImageData(0, 0, w, h);
+      const code = jsQR(imageData.data, imageData.width, imageData.height, {
+        inversionAttempts: "attemptBoth"
+      });
+      return code ? code.data : null;
+    }
+
+    async function refreshCameraList() {
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const cams = devices.filter(d => d.kind === "videoinput");
+        const prev = cameraSelect.value;
+        cameraSelect.innerHTML = `<option value="">Otomatis (Kamera Belakang)</option>`;
+        cams.forEach((c, i) => {
+          const opt = document.createElement("option");
+          opt.value = c.deviceId;
+          opt.textContent = c.label || `Kamera ${i + 1}`;
+          cameraSelect.appendChild(opt);
+        });
+        if (cams.some(c => c.deviceId === prev)) cameraSelect.value = prev;
+      } catch (_) {}
+    }
+
+    function stopCamera() {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      video.srcObject = null;
+      btnStop.disabled = true;
+      btnSnap.disabled = true;
+    }
+
+    function formatCameraError(err) {
+      const name = err?.name || "Error";
+      const msg = err?.message || String(err);
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        return `${name}: Izin kamera ditolak/diblokir. Buka Izin Situs Chrome > Kamera > Izinkan.`;
+      }
+      if (name === "NotReadableError" || name === "TrackStartError") {
+        return `${name}: Kamera sedang dipakai aplikasi lain. Tutup kamera bawaan/chat lalu coba lagi.`;
+      }
+      if (name === "OverconstrainedError") {
+        return `${name}: Resolusi/kamera yang diminta tidak didukung perangkat.`;
+      }
+      return `${name}: ${msg}`;
+    }
+
+    async function openCameraWithFallback() {
+      const selectedId = cameraSelect.value;
+      const candidates = selectedId
+        ? [
+            { video: { deviceId: { exact: selectedId } }, audio: false },
+            { video: true, audio: false }
+          ]
+        : [
+            { video: { facingMode: { ideal: "environment" } }, audio: false },
+            { video: { facingMode: "environment" }, audio: false },
+            { video: true, audio: false }
+          ];
+
+      let lastErr = null;
+      for (const constraints of candidates) {
+        try {
+          return await navigator.mediaDevices.getUserMedia(constraints);
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      throw lastErr;
+    }
+
+    btnStart.onclick = async () => {
+      if (!window.isSecureContext) {
+        statusEl.textContent = "Status: Gagal akses kamera — halaman harus dibuka lewat HTTPS atau localhost.";
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        statusEl.textContent = "Status: Browser/WebView ini tidak mendukung getUserMedia. Buka di Chrome.";
+        return;
+      }
+
+      try {
+        stopCamera();
+        statusEl.textContent = "Status: Meminta izin kamera...";
+        stream = await openCameraWithFallback();
+        video.srcObject = stream;
+        await video.play();
+        btnStop.disabled = false;
+        btnSnap.disabled = false;
+        await refreshCameraList();
+        statusEl.textContent = "Status: Kamera aktif. Arahkan ke QR lalu tekan Scan Frame Sekarang.";
+      } catch (e) {
+        stopCamera();
+        statusEl.textContent = "Status: Gagal akses kamera (" + formatCameraError(e) + ")";
+      }
+    };
+
+    btnStop.onclick = () => {
+      stopCamera();
+      statusEl.textContent = "Status: Kamera dimatikan.";
+    };
+
+    btnSnap.onclick = () => {
+      const raw = scanImageData(video);
+      if (!raw) {
+        statusEl.textContent = "Status: QR belum terbaca, dekatkan atau perjelas pencahayaan.";
+        return;
+      }
+      addQr(raw);
+    };
+
+    document.getElementById("fileInput").onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const img = new Image();
+      img.onload = () => {
+        const raw = scanImageData(img);
+        URL.revokeObjectURL(img.src);
+        if (!raw) {
+          statusEl.textContent = "Status: QR tidak terbaca dari foto. Coba crop ke area QR saja.";
+        } else {
+          addQr(raw);
+        }
+      };
+      img.src = URL.createObjectURL(file);
+    };
+
+    document.getElementById("btnManual").onclick = () => {
+      addQr(document.getElementById("manualQr").value);
+    };
+
+    btnCsv.onclick = () => {
+      const header = ["No","Tanggal","NoFaktur","Penjual","Pembeli","DPP","EstHargaJual_11_12","PPN","PPnBM","Status","SelisihPPN12","Catatan"];
+      const rows = records.map((r, i) => [
+        i + 1, r.tanggal, r.nomorFaktur, r.penjual, r.pembeli,
+        r.dpp, r.estHargaJual, r.ppn, r.ppnbm, r.status, r.selisih12, r.catatan
+      ]);
+      const csv = [header, ...rows]
+        .map(cols => cols.map(v => `"${String(v).replace(/"/g, '""')}"`).join(","))
+        .join("\n");
+      const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "rekap-faktur-qr.csv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    document.getElementById("btnClear").onclick = () => {
+      records = [];
+      render();
+      statusEl.textContent = "Status: Listing dikosongkan.";
+    };
+
+    window.addEventListener("pagehide", stopCamera);
+    refreshCameraList();
+    render();
+  </script>
+</body>
+</html>
