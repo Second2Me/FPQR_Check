@@ -2,82 +2,236 @@
 <html lang="id">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Rekap &amp; Cek QR Faktur Pajak</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>Rekap &amp; Cek QR Faktur Pajak (Mode Room)</title>
   <script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://unpkg.com/qrcodejs@1.0.0/qrcode.min.js"></script>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; margin: 14px; background: #f6f7f9; color: #111; }
-    .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
-    .cam-wrap { position: relative; background: #0f172a; border-radius: 8px; overflow: hidden; }
-    video { width: 100%; max-height: 320px; display: block; object-fit: cover; }
-    .guide {
-      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-      width: 64%; aspect-ratio: 1 / 1; max-width: 240px;
-      border: 2px solid rgba(255,255,255,.9); border-radius: 12px;
-      box-shadow: 0 0 0 9999px rgba(0,0,0,.35); pointer-events: none;
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 0;
+      background: #f6f7f9;
+      color: #111;
     }
-    button, .btn-label { padding: 10px 14px; border: 0; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; }
-    button:disabled { opacity: .5; cursor: not-allowed; }
+
+    /* ===== SHARED ===== */
+    .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #e5e7eb; color: #334155; white-space: nowrap; }
+    .badge.ok { background: #dcfce7; color: #166534; }
+    .badge.wait { background: #fef3c7; color: #92400e; }
+    .badge.err { background: #fee2e2; color: #991b1b; }
+    button, .btn-label {
+      padding: 10px 14px; border: 0; border-radius: 10px; cursor: pointer;
+      font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    button:disabled { opacity: .45; cursor: not-allowed; }
     .btn-primary { background: #0f62fe; color: #fff; }
     .btn-sec { background: #e5e7eb; color: #111; }
     .btn-danger { background: #fee2e2; color: #991b1b; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-    .ok { color: #0a7a28; font-weight: 700; }
-    .warn { color: #b45309; font-weight: 700; }
+    .btn-sm { padding: 7px 11px; font-size: 12px; border-radius: 8px; }
+    .ok-txt { color: #0a7a28; font-weight: 700; }
+    .warn-txt { color: #b45309; font-weight: 700; }
+    textarea, select, input[type="text"] {
+      width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 9px 10px; font-family: inherit; font-size: 14px;
+    }
+    textarea { min-height: 92px; }
+    .hint { font-size: 12px; color: #475569; margin: 4px 0 0; }
+
+    /* ===== LAYOUT MODE LAPTOP ===== */
+    body.mode-laptop { padding: 14px; }
+    .laptop-only { display: block; }
+    .hp-only { display: none; }
+    body.mode-hp .laptop-only { display: none !important; }
+    body.mode-hp .hp-only { display: flex !important; }
+
+    .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+    .room-box { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; }
+    .room-code { font-size: 20px; font-weight: 800; letter-spacing: 1px; color: #0f62fe; }
+    #pairQr { background: #fff; padding: 8px; border: 1px solid #e2e8f0; border-radius: 10px; }
+
+    /* Tabel Desktop */
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { border-bottom: 1px solid #e5e7eb; padding: 8px 6px; text-align: left; }
     .num { text-align: right; white-space: nowrap; }
-    textarea, select { width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 8px; box-sizing: border-box; font-family: inherit; }
-    textarea { min-height: 72px; }
-    .hint { font-size: 12px; color: #475569; margin-top: 6px; }
+
+    /* ===== LAYOUT MODE HP (1 LAYAR FULL, NO SCROLL) ===== */
+    body.mode-hp {
+      height: 100dvh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: #0f172a;
+      color: #fff;
+    }
+    .hp-topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 12px; background: rgba(15,23,42,.95); z-index: 5; flex-shrink: 0;
+    }
+    .hp-topbar-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .hp-topbar-actions { display: flex; gap: 6px; }
+
+    .cam-wrap {
+      position: relative; background: #000; overflow: hidden;
+    }
+    body.mode-laptop .cam-wrap { border-radius: 8px; }
+    body.mode-laptop video { width: 100%; max-height: 280px; display: block; object-fit: cover; }
+
+    body.mode-hp .cam-wrap { flex: 1; min-height: 0; width: 100%; }
+    body.mode-hp video { width: 100%; height: 100%; display: block; object-fit: cover; }
+
+    .guide {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: 68%; aspect-ratio: 1 / 1; max-width: 260px;
+      border: 2px solid rgba(255,255,255,.92); border-radius: 14px;
+      box-shadow: 0 0 0 9999px rgba(0,0,0,.38); pointer-events: none;
+    }
+    .hp-status-bar {
+      position: absolute; left: 10px; right: 10px; bottom: 10px;
+      background: rgba(15,23,42,.75); color: #fff;
+      font-size: 12px; padding: 6px 10px; border-radius: 8px;
+      text-align: center; pointer-events: none; backdrop-filter: blur(4px);
+    }
+
+    .hp-bottombar {
+      display: flex; flex-direction: column; gap: 8px;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      background: #0f172a; flex-shrink: 0;
+    }
+    .hp-main-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .hp-main-btns button { padding: 13px 10px; font-size: 15px; border-radius: 12px; }
+    .hp-sub-btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    .hp-sub-btns button { background: #1e293b; color: #e2e8f0; padding: 9px 6px; font-size: 12px; border-radius: 10px; }
+
+    /* ===== POPUP / MODAL ===== */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,.55);
+      display: none; align-items: flex-end; justify-content: center;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-sheet {
+      width: 100%; max-width: 520px; max-height: 82dvh;
+      background: #fff; color: #111;
+      border-radius: 16px 16px 0 0; padding: 16px;
+      display: flex; flex-direction: column; gap: 10px;
+      overflow-y: auto;
+    }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e5e7eb; padding-bottom: 8px; }
+    .modal-header h3 { margin: 0; font-size: 16px; }
+    .modal-close { background: #f1f5f9; color: #111; padding: 6px 10px; border-radius: 8px; font-size: 13px; }
+
+    /* Kartu Hasil Scan (Mobile - Tanpa Scroll ke Kanan) */
+    .result-cards { display: flex; flex-direction: column; gap: 8px; }
+    .r-card {
+      border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; background: #f8fafc;
+      font-size: 12.5px;
+    }
+    .r-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 4px; }
+    .r-card-no { font-weight: 700; color: #0f172a; word-break: break-all; }
+    .r-card-party { color: #334155; margin-bottom: 6px; word-break: break-word; }
+    .r-card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+    .r-card-grid div span { color: #64748b; display: block; font-size: 11px; }
+    .r-card-grid div strong { color: #0f172a; }
   </style>
 </head>
-<body>
-  <div class="card">
-    <h2 style="margin:0 0 8px;">Rekap &amp; Cek QR Faktur Pajak</h2>
+<body class="mode-laptop">
 
-    <div class="cam-wrap">
-      <video id="video" playsinline webkit-playsinline muted autoplay></video>
-      <div class="guide" aria-hidden="true"></div>
+  <!-- TOPBAR KHUSUS HP -->
+  <div class="hp-topbar hp-only">
+    <div class="hp-topbar-title">
+      <span id="hpRoomLabel">FP----</span>
+      <span id="connBadgeHp" class="badge wait">Belum</span>
+    </div>
+    <div class="hp-topbar-actions">
+      <button id="btnSwitchLaptopFromHp" class="btn-sec btn-sm">Laptop</button>
+    </div>
+  </div>
+
+  <!-- HEADER & ROOM KHUSUS LAPTOP -->
+  <div class="card laptop-only">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+      <h2 style="margin:0;">Rekap &amp; Cek QR Faktur Pajak</h2>
+      <span id="connBadge" class="badge wait">Belum Terhubung</span>
     </div>
 
-    <div class="row">
-      <button id="btnStart" class="btn-primary">Nyalakan Kamera</button>
-      <button id="btnStop" class="btn-danger" disabled>Matikan Kamera</button>
-      <button id="btnSnap" class="btn-sec" disabled>Scan Frame Sekarang</button>
-      <label class="btn-label btn-sec">
+    <div class="row" style="margin-top:0;margin-bottom:10px;">
+      <button id="tabLaptop" class="btn-primary btn-sm">Mode Laptop (Penerima)</button>
+      <button id="tabHp" class="btn-sec btn-sm">Mode HP (Scanner Fullscreen)</button>
+    </div>
+
+    <div class="room-box">
+      <div style="flex:1;min-width:240px;">
+        <div style="font-size:13px;color:#475569;">Kode Room Aktif:</div>
+        <div class="row" style="margin-top:4px;">
+          <span id="roomCodeText" class="room-code">-</span>
+          <input id="roomInput" type="text" placeholder="FP-8421" style="max-width:130px;" />
+          <button id="btnJoinRoom" class="btn-sec btn-sm">Gabung</button>
+          <button id="btnNewRoom" class="btn-sec btn-sm">Room Baru</button>
+        </div>
+        <div class="row">
+          <button id="btnCopyLink" class="btn-sec btn-sm">Salin Link HP</button>
+          <span id="roomInfo" class="hint" style="margin:0;"></span>
+        </div>
+      </div>
+      <div id="pairQrWrap" style="text-align:center;">
+        <div id="pairQr"></div>
+        <div class="hint">Scan di HP untuk masuk room</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AREA KAMERA (SHARED) -->
+  <div class="cam-wrap" id="camContainer">
+    <video id="video" playsinline webkit-playsinline muted autoplay></video>
+    <div class="guide" aria-hidden="true"></div>
+    <div id="hpStatusBar" class="hp-status-bar hp-only">Siap. Tekan Kamera On untuk mulai.</div>
+  </div>
+
+  <!-- TOMBOL BAWAH KHUSUS HP (HANYA ON/OFF, SCAN, DAN 3 TOMBOL POPUP) -->
+  <div class="hp-bottombar hp-only">
+    <div class="hp-main-btns">
+      <button id="btnHpCamToggle" class="btn-primary">Kamera On</button>
+      <button id="btnHpSnap" class="btn-sec" disabled>Scan</button>
+    </div>
+    <div class="hp-sub-btns">
+      <button id="btnOpenOptions">Opsi</button>
+      <button id="btnOpenManual">Manual QR</button>
+      <button id="btnOpenResults">Hasil (<span id="hpCount">0</span>)</button>
+    </div>
+  </div>
+
+  <!-- KONTROL KAMERA KHUSUS LAPTOP -->
+  <div class="card laptop-only" style="margin-top:12px;">
+    <div class="row" style="margin-top:0;">
+      <button id="btnStart" class="btn-primary btn-sm">Nyalakan Kamera</button>
+      <button id="btnStop" class="btn-danger btn-sm" disabled>Matikan</button>
+      <button id="btnSnap" class="btn-sec btn-sm" disabled>Scan Frame</button>
+      <label class="btn-label btn-sec btn-sm">
         Upload Foto QR
-        <input id="fileInput" type="file" accept="image/*" hidden />
+        <input id="fileInputLaptop" type="file" accept="image/*" hidden />
       </label>
-      <button id="btnCsv" class="btn-sec" disabled>Export CSV</button>
-      <button id="btnClear" class="btn-sec">Hapus Semua</button>
+      <button id="btnOpenManualLaptop" class="btn-sec btn-sm">Input Manual QR</button>
+      <button id="btnCsvLaptop" class="btn-sec btn-sm" disabled>Export CSV</button>
+      <button id="btnClearLaptop" class="btn-sec btn-sm">Hapus Semua</button>
     </div>
-
-    <div class="row" style="align-items:center;">
-      <label for="cameraSelect" style="font-size:13px;font-weight:600;">Pilih Kamera:</label>
-      <select id="cameraSelect" style="max-width:340px;">
+    <div class="row">
+      <label for="cameraSelectLaptop" style="font-size:12px;font-weight:600;">Kamera:</label>
+      <select id="cameraSelectLaptop" style="max-width:260px;padding:6px;">
         <option value="">Otomatis (Kamera Belakang)</option>
       </select>
-      <label style="font-size:13px;display:inline-flex;align-items:center;gap:6px;">
-        <input id="autoScanToggle" type="checkbox" checked />
+      <label style="font-size:12px;display:inline-flex;align-items:center;gap:5px;">
+        <input id="autoScanToggleLaptop" type="checkbox" checked />
         Auto-scan
       </label>
     </div>
-
-    <p id="status">Status: Siap.</p>
-    <p class="hint">Jika tetap blur di WebRTC: pakai kamera bawaan HP untuk memotret &amp; crop QR, lalu klik <strong>Upload Foto QR</strong> atau tempel hasil scan ke kolom manual.</p>
+    <p id="statusLaptop" class="hint" style="margin-top:8px;">Status: Siap.</p>
   </div>
 
-  <div class="card">
-    <label for="manualQr"><strong>Input / Paste Manual String QR (opsional)</strong></label>
-    <textarea id="manualQr" placeholder="PRIMA TATA SOLUS#0028822948013000#SUPRA PRIMATAMA #0019670249073000#04002600542073965#16-12-2026#20.075.000,00#2.409.000,00#0,00#APPROVED"></textarea>
-    <div class="row">
-      <button id="btnManual" class="btn-primary">Cek &amp; Tambah ke Listing</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <div id="summary">Total: 0 faktur | DPP: 0 | Est. Harga Jual (11/12): 0 | PPN: 0</div>
+  <!-- TABEL HASIL KHUSUS LAPTOP -->
+  <div class="card laptop-only">
+    <div id="summaryLaptop" style="font-size:13px;font-weight:600;">Total: 0 faktur | DPP: 0 | Est. Harga Jual (11/12): 0 | PPN: 0</div>
     <div style="overflow-x:auto;margin-top:8px;">
       <table>
         <thead>
@@ -93,8 +247,70 @@
             <th>Status Cek</th>
           </tr>
         </thead>
-        <tbody id="tbody"></tbody>
+        <tbody id="tbodyLaptop"></tbody>
       </table>
+    </div>
+  </div>
+
+  <!-- ===== MODAL 1: OPSI KAMERA & ROOM (HP) ===== -->
+  <div id="modalOptions" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>Opsi Kamera &amp; Room</h3>
+        <button class="modal-close" data-close="modalOptions">Tutup</button>
+      </div>
+      <div>
+        <label style="font-size:13px;font-weight:600;">Pilih Lensa Kamera</label>
+        <select id="cameraSelectHp" style="margin-top:4px;">
+          <option value="">Otomatis (Kamera Belakang)</option>
+        </select>
+      </div>
+      <label style="font-size:14px;display:flex;align-items:center;gap:8px;">
+        <input id="autoScanToggleHp" type="checkbox" checked />
+        Auto-scan saat kamera menyala
+      </label>
+      <label class="btn-label btn-sec" style="width:100%;">
+        Upload Foto QR dari Galeri
+        <input id="fileInputHp" type="file" accept="image/*" hidden />
+      </label>
+      <hr style="border:0;border-top:1px solid #e5e7eb;width:100%;margin:4px 0;" />
+      <div>
+        <label style="font-size:13px;font-weight:600;">Kode Room (Laptop)</label>
+        <div class="row" style="margin-top:4px;">
+          <input id="roomInputHp" type="text" placeholder="FP-8421" style="flex:1;" />
+          <button id="btnJoinRoomHp" class="btn-primary btn-sm">Gabung</button>
+        </div>
+        <p id="roomInfoHp" class="hint"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== MODAL 2: INPUT MANUAL QR ===== -->
+  <div id="modalManual" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>Input / Paste Manual String QR</h3>
+        <button class="modal-close" data-close="modalManual">Tutup</button>
+      </div>
+      <textarea id="manualQr" placeholder="PRIMA TATA SOLUS#0028822948013000#SUPRA PRIMATAMA #0019670249073000#04002600542073965#16-12-2026#20.075.000,00#2.409.000,00#0,00#APPROVED"></textarea>
+      <button id="btnManualSubmit" class="btn-primary" style="width:100%;">Cek &amp; Tambah (Kirim ke Laptop jika HP)</button>
+      <p id="manualHint" class="hint"></p>
+    </div>
+  </div>
+
+  <!-- ===== MODAL 3: HASIL SCAN (KARTU TANPA SCROLL KANAN) ===== -->
+  <div id="modalResults" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>Hasil Scan (<span id="resCountModal">0</span>)</h3>
+        <button class="modal-close" data-close="modalResults">Tutup</button>
+      </div>
+      <div id="summaryHp" style="font-size:12.5px;font-weight:600;color:#334155;"></div>
+      <div class="row" style="margin-top:0;">
+        <button id="btnCsvHp" class="btn-primary btn-sm" disabled>Export CSV</button>
+        <button id="btnClearHp" class="btn-danger btn-sm">Hapus Semua</button>
+      </div>
+      <div id="resultCards" class="result-cards"></div>
     </div>
   </div>
 
@@ -102,6 +318,7 @@
 
   <script>
     const STORAGE_KEY = "faktur_qr_records_v1";
+    const PEER_PREFIX = "fakturqr-room-v1-";
     let records = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
     let stream = null;
     let scanTimer = null;
@@ -109,148 +326,261 @@
     let lastSeenRaw = "";
     let lastSeenAt = 0;
     let barcodeDetector = null;
+    let peer = null;
+    let hostConns = [];
+    let clientConn = null;
+
+    const params = new URLSearchParams(location.search);
+    let currentRole = params.get("role") === "hp" ? "hp" : (window.innerWidth < 768 ? "hp" : "laptop");
+    let currentRoom = (params.get("room") || localStorage.getItem("faktur_last_room") || genRoomCode()).toUpperCase();
 
     if ("BarcodeDetector" in window) {
-      try {
-        barcodeDetector = new BarcodeDetector({ formats: ["qr_code"] });
-      } catch (_) {
-        barcodeDetector = null;
-      }
+      try { barcodeDetector = new BarcodeDetector({ formats: ["qr_code"] }); } catch (_) {}
     }
 
     const video = document.getElementById("video");
     const canvas = document.getElementById("canvas");
-    const statusEl = document.getElementById("status");
-    const tbody = document.getElementById("tbody");
-    const summaryEl = document.getElementById("summary");
-    const cameraSelect = document.getElementById("cameraSelect");
-    const autoScanToggle = document.getElementById("autoScanToggle");
+    const hpStatusBar = document.getElementById("hpStatusBar");
+    const statusLaptop = document.getElementById("statusLaptop");
+    const tbodyLaptop = document.getElementById("tbodyLaptop");
+    const resultCards = document.getElementById("resultCards");
+    const summaryLaptop = document.getElementById("summaryLaptop");
+    const summaryHp = document.getElementById("summaryHp");
+    const hpCount = document.getElementById("hpCount");
+    const resCountModal = document.getElementById("resCountModal");
+
+    const camSelLaptop = document.getElementById("cameraSelectLaptop");
+    const camSelHp = document.getElementById("cameraSelectHp");
+    const autoLaptop = document.getElementById("autoScanToggleLaptop");
+    const autoHp = document.getElementById("autoScanToggleHp");
+
     const btnStart = document.getElementById("btnStart");
     const btnStop = document.getElementById("btnStop");
     const btnSnap = document.getElementById("btnSnap");
-    const btnCsv = document.getElementById("btnCsv");
+    const btnHpCamToggle = document.getElementById("btnHpCamToggle");
+    const btnHpSnap = document.getElementById("btnHpSnap");
+    const btnCsvLaptop = document.getElementById("btnCsvLaptop");
+    const btnCsvHp = document.getElementById("btnCsvHp");
 
     const fmt = (n) => new Intl.NumberFormat("id-ID").format(n);
+    function genRoomCode() { return `FP-${Math.floor(1000 + Math.random() * 9000)}`; }
+
+    function setStatus(msg) {
+      hpStatusBar.textContent = msg;
+      statusLaptop.textContent = "Status: " + msg;
+    }
+
+    function setBadge(text, cls) {
+      const b1 = document.getElementById("connBadge");
+      const b2 = document.getElementById("connBadgeHp");
+      b1.textContent = text; b1.className = "badge " + (cls || "");
+      b2.textContent = text; b2.className = "badge " + (cls || "");
+    }
+
+    function openModal(id) { document.getElementById(id).classList.add("open"); }
+    function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+    document.querySelectorAll("[data-close]").forEach(btn => {
+      btn.onclick = () => closeModal(btn.dataset.close);
+    });
+    document.querySelectorAll(".modal-backdrop").forEach(bd => {
+      bd.onclick = (e) => { if (e.target === bd) bd.classList.remove("open"); };
+    });
+
+    function buildHpUrl(room) {
+      const u = new URL(location.href);
+      u.searchParams.set("room", room);
+      u.searchParams.set("role", "hp");
+      return u.toString();
+    }
+
+    function renderPairQr() {
+      const el = document.getElementById("pairQr");
+      el.innerHTML = "";
+      if (currentRole === "laptop" && typeof QRCode !== "undefined") {
+        new QRCode(el, { text: buildHpUrl(currentRoom), width: 128, height: 128 });
+      }
+    }
+
+    function updateRoleUI() {
+      document.body.className = currentRole === "hp" ? "mode-hp" : "mode-laptop";
+      document.getElementById("tabLaptop").className = currentRole === "laptop" ? "btn-primary btn-sm" : "btn-sec btn-sm";
+      document.getElementById("tabHp").className = currentRole === "hp" ? "btn-primary btn-sm" : "btn-sec btn-sm";
+      document.getElementById("roomCodeText").textContent = currentRoom;
+      document.getElementById("hpRoomLabel").textContent = currentRoom;
+      document.getElementById("roomInput").value = currentRoom;
+      document.getElementById("roomInputHp").value = currentRoom;
+      localStorage.setItem("faktur_last_room", currentRoom);
+      renderPairQr();
+    }
+
+    function destroyPeer() {
+      hostConns = []; clientConn = null;
+      if (peer) { try { peer.destroy(); } catch (_) {} peer = null; }
+    }
+
+    function connectRoom() {
+      destroyPeer();
+      updateRoleUI();
+      if (typeof Peer === "undefined") { setBadge("PeerJS Gagal", "err"); return; }
+
+      const hostId = PEER_PREFIX + currentRoom.replace(/[^A-Z0-9-]/g, "");
+      if (currentRole === "laptop") {
+        setBadge("Menunggu HP", "wait");
+        document.getElementById("roomInfo").textContent = "Scan QR di samping pakai HP.";
+        peer = new Peer(hostId);
+        peer.on("open", () => setBadge(`Siap (${currentRoom})`, "wait"));
+        peer.on("connection", (conn) => {
+          hostConns.push(conn);
+          conn.on("open", () => {
+            setBadge(`HP Aktif (${hostConns.length})`, "ok");
+            document.getElementById("roomInfo").textContent = "HP terhubung. Scan otomatis masuk.";
+          });
+          conn.on("data", (msg) => {
+            if (msg?.type === "qr" && msg.raw) {
+              const added = addQr(msg.raw, false, true);
+              try { conn.send({ type: "ack", ok: added }); } catch (_) {}
+            }
+          });
+          conn.on("close", () => {
+            hostConns = hostConns.filter(c => c !== conn);
+            setBadge(hostConns.length ? `HP Aktif (${hostConns.length})` : `Siap (${currentRoom})`, hostConns.length ? "ok" : "wait");
+          });
+        });
+        peer.on("error", () => {
+          setBadge("Error Room", "err");
+          document.getElementById("roomInfo").textContent = "Kode room dipakai. Klik Room Baru.";
+        });
+      } else {
+        setBadge("Menghubungkan...", "wait");
+        document.getElementById("roomInfoHp").textContent = `Mencari Laptop di room ${currentRoom}...`;
+        peer = new Peer();
+        peer.on("open", () => {
+          clientConn = peer.connect(hostId, { reliable: true });
+          clientConn.on("open", () => {
+            setBadge("Terhubung", "ok");
+            document.getElementById("roomInfoHp").textContent = "Terhubung! Hasil scan otomatis dikirim ke Laptop.";
+          });
+          clientConn.on("data", (msg) => {
+            if (msg?.type === "ack") {
+              setStatus(msg.ok ? "Terkirim & tersimpan di Laptop." : "Terkirim (duplikat di Laptop).");
+            }
+          });
+          clientConn.on("close", () => setBadge("Terputus", "err"));
+        });
+        peer.on("error", () => {
+          setBadge("Gagal Konek", "err");
+          document.getElementById("roomInfoHp").textContent = "Pastikan Laptop membuka room yang sama.";
+        });
+      }
+    }
+
+    function sendToLaptopIfNeeded(rawQr, rec) {
+      if (currentRole === "hp" && clientConn && clientConn.open) {
+        try { clientConn.send({ type: "qr", raw: rawQr, noFaktur: rec?.nomorFaktur || "" }); return true; } catch (_) {}
+      }
+      return false;
+    }
 
     function parseRupiah(raw) {
       if (!raw) return null;
-      const clean = String(raw).trim()
-        .replace(/,\d{1,2}$/, "")
-        .replace(/\./g, "")
-        .replace(/\s+/g, "");
-      const num = Number(clean);
+      const num = Number(String(raw).trim().replace(/,\d{1,2}$/, "").replace(/\./g, "").replace(/\s+/g, ""));
       return Number.isFinite(num) ? num : null;
     }
 
     function parseAndCheck(rawQr) {
       const parts = String(rawQr).trim().split("#");
       if (parts.length < 9) return null;
-
-      const penjual = parts[0].trim();
-      const pembeli = parts[2].trim();
-      const nomorFaktur = parts[4].trim();
-      const tanggal = parts[5].trim();
-      const dpp = parseRupiah(parts[6]);
-      const ppn = parseRupiah(parts[7]);
-      const ppnbm = parseRupiah(parts[8]) ?? 0;
+      const penjual = parts[0].trim(), pembeli = parts[2].trim(), nomorFaktur = parts[4].trim(), tanggal = parts[5].trim();
+      const dpp = parseRupiah(parts[6]), ppn = parseRupiah(parts[7]), ppnbm = parseRupiah(parts[8]) ?? 0;
       const status = (parts[9] || "").trim();
-
       if (dpp === null || ppn === null) return null;
-
       const estHargaJual = Math.round(dpp * 12 / 11);
-      const ppn12 = Math.round(dpp * 0.12);
-      const selisih12 = ppn - ppn12;
+      const selisih12 = ppn - Math.round(dpp * 0.12);
       const cocok12 = Math.abs(selisih12) <= 2;
-
-      const ppn11 = Math.round(dpp * 0.11);
-      const cocok11 = Math.abs(ppn - ppn11) <= 2;
-
+      const cocok11 = Math.abs(ppn - Math.round(dpp * 0.11)) <= 2;
       const isApproved = status.toUpperCase() === "APPROVED";
       const valid = (cocok12 || cocok11) && isApproved;
-      const catatan = cocok12 && isApproved
-        ? "VALID (11/12 & 12%)"
-        : cocok12
-          ? "CEK STATUS"
-          : cocok11
-            ? "VALID (Fallback 11%)"
-            : `SELISIH (${fmt(selisih12)})`;
-
-      return {
-        tanggal, nomorFaktur, penjual, pembeli,
-        dpp, estHargaJual, ppn, ppnbm, status,
-        selisih12, valid, catatan
-      };
+      const catatan = cocok12 && isApproved ? "VALID (11/12 & 12%)" : cocok12 ? "CEK STATUS" : cocok11 ? "VALID (11%)" : `SELISIH (${fmt(selisih12)})`;
+      return { tanggal, nomorFaktur, penjual, pembeli, dpp, estHargaJual, ppn, ppnbm, status, selisih12, valid, catatan };
     }
 
     function render() {
-      tbody.innerHTML = "";
+      tbodyLaptop.innerHTML = "";
+      resultCards.innerHTML = "";
       records.forEach((r, idx) => {
+        // Row tabel Laptop
         const tr = document.createElement("tr");
         tr.innerHTML = `
-          <td>${idx + 1}</td>
-          <td>${r.tanggal}</td>
-          <td>${r.nomorFaktur}</td>
+          <td>${idx + 1}</td><td>${r.tanggal}</td><td>${r.nomorFaktur}</td>
           <td>${r.penjual} &rarr; ${r.pembeli}</td>
-          <td class="num">${fmt(r.dpp)}</td>
-          <td class="num">${fmt(r.estHargaJual)}</td>
-          <td class="num">${fmt(r.ppn)}</td>
-          <td class="num">${fmt(r.selisih12)}</td>
-          <td class="${r.valid ? "ok" : "warn"}">${r.catatan}</td>
-        `;
-        tbody.appendChild(tr);
+          <td class="num">${fmt(r.dpp)}</td><td class="num">${fmt(r.estHargaJual)}</td>
+          <td class="num">${fmt(r.ppn)}</td><td class="num">${fmt(r.selisih12)}</td>
+          <td class="${r.valid ? "ok-txt" : "warn-txt"}">${r.catatan}</td>`;
+        tbodyLaptop.appendChild(tr);
+
+        // Card vertikal HP (tidak perlu scroll ke kanan)
+        const card = document.createElement("div");
+        card.className = "r-card";
+        card.innerHTML = `
+          <div class="r-card-top">
+            <span class="r-card-no">#${idx + 1} &bull; ${r.nomorFaktur}</span>
+            <span class="${r.valid ? "ok-txt" : "warn-txt"}" style="font-size:11px;white-space:nowrap;">${r.catatan}</span>
+          </div>
+          <div class="r-card-party">${r.penjual} &rarr; ${r.pembeli} (${r.tanggal})</div>
+          <div class="r-card-grid">
+            <div><span>DPP</span><strong>${fmt(r.dpp)}</strong></div>
+            <div><span>Est. Harga Jual (11/12)</span><strong>${fmt(r.estHargaJual)}</strong></div>
+            <div><span>PPN</span><strong>${fmt(r.ppn)}</strong></div>
+            <div><span>Selisih PPN 12%</span><strong>${fmt(r.selisih12)}</strong></div>
+          </div>`;
+        resultCards.appendChild(card);
       });
 
       const totDpp = records.reduce((a, b) => a + b.dpp, 0);
       const totEst = records.reduce((a, b) => a + b.estHargaJual, 0);
       const totPpn = records.reduce((a, b) => a + b.ppn, 0);
-      summaryEl.textContent =
-        `Total: ${records.length} faktur | DPP: ${fmt(totDpp)} | Est. Harga Jual (11/12): ${fmt(totEst)} | PPN: ${fmt(totPpn)}`;
-      btnCsv.disabled = records.length === 0;
+      const sumTxt = `Total: ${records.length} faktur | DPP: ${fmt(totDpp)} | Est. Harga Jual: ${fmt(totEst)} | PPN: ${fmt(totPpn)}`;
+      summaryLaptop.textContent = sumTxt;
+      summaryHp.textContent = sumTxt;
+      hpCount.textContent = records.length;
+      resCountModal.textContent = records.length;
+      btnCsvLaptop.disabled = records.length === 0;
+      btnCsvHp.disabled = records.length === 0;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
     }
 
-    function addQr(rawQr, fromAuto = false) {
+    function addQr(rawQr, fromAuto = false, fromRemote = false) {
       const rec = parseAndCheck(rawQr);
-      if (!rec) {
-        if (!fromAuto) statusEl.textContent = "Status: QR terbaca tapi bukan format faktur (#).";
-        return false;
-      }
+      if (!rec) { if (!fromAuto) setStatus("QR bukan format faktur (#)."); return false; }
       if (records.some(x => x.nomorFaktur === rec.nomorFaktur)) {
-        if (!fromAuto) statusEl.textContent = `Status: Duplikat — No. Faktur ${rec.nomorFaktur} sudah ada.`;
+        if (!fromAuto) setStatus(`Duplikat: ${rec.nomorFaktur} sudah ada.`);
         return false;
       }
       records.unshift(rec);
       render();
-      statusEl.textContent = `Status: Tersimpan ${rec.nomorFaktur} (${rec.catatan}).`;
+      const sent = !fromRemote && sendToLaptopIfNeeded(rawQr, rec);
+      setStatus(fromRemote ? `Diterima dari HP: ${rec.nomorFaktur}` : sent ? `Tersimpan & dikirim: ${rec.nomorFaktur}` : `Tersimpan: ${rec.nomorFaktur}`);
       return true;
     }
 
     function boostContrast(data) {
-      const contrast = 1.45;
-      const intercept = 128 * (1 - contrast);
+      const c = 1.45, k = 128 * (1 - c);
       for (let i = 0; i < data.length; i += 4) {
-        const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-        const v = Math.max(0, Math.min(255, gray * contrast + intercept));
+        const v = Math.max(0, Math.min(255, (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) * c + k));
         data[i] = data[i + 1] = data[i + 2] = v;
       }
     }
 
-    function decodeRectWithJsQr(source, sx, sy, sw, sh, highContrast = false) {
+    function decodeRect(source, sx, sy, sw, sh, hc = false) {
       if (sw < 16 || sh < 16) return null;
-      const maxSide = 1280;
-      const scale = Math.min(1, maxSide / Math.max(sw, sh));
-      const dw = Math.max(1, Math.round(sw * scale));
-      const dh = Math.max(1, Math.round(sh * scale));
-
-      canvas.width = dw;
-      canvas.height = dh;
+      const scale = Math.min(1, 1280 / Math.max(sw, sh));
+      canvas.width = Math.max(1, Math.round(sw * scale));
+      canvas.height = Math.max(1, Math.round(sh * scale));
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      ctx.drawImage(source, sx, sy, sw, sh, 0, 0, dw, dh);
-      const imageData = ctx.getImageData(0, 0, dw, dh);
-      if (highContrast) boostContrast(imageData.data);
-      const code = jsQR(imageData.data, imageData.width, imageData.height, {
-        inversionAttempts: "attemptBoth"
-      });
+      ctx.drawImage(source, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      if (hc) boostContrast(id.data);
+      const code = jsQR(id.data, id.width, id.height, { inversionAttempts: "attemptBoth" });
       return code ? code.data : null;
     }
 
@@ -258,235 +588,174 @@
       const w = source.videoWidth || source.naturalWidth || source.width;
       const h = source.videoHeight || source.naturalHeight || source.height;
       if (!w || !h) return null;
-
       if (barcodeDetector) {
         try {
           const hits = await barcodeDetector.detect(source);
           if (hits?.length && hits[0].rawValue) return hits[0].rawValue;
         } catch (_) {}
       }
-
       const boxes = isVideo
-        ? [
-            [Math.round((w - Math.min(w, h) * 0.65) / 2), Math.round((h - Math.min(w, h) * 0.65) / 2), Math.round(Math.min(w, h) * 0.65), Math.round(Math.min(w, h) * 0.65)],
-            [Math.round((w - Math.min(w, h) * 0.45) / 2), Math.round((h - Math.min(w, h) * 0.45) / 2), Math.round(Math.min(w, h) * 0.45), Math.round(Math.min(w, h) * 0.45)],
-            [0, 0, w, h]
-          ]
+        ? [[Math.round((w - Math.min(w, h) * 0.65) / 2), Math.round((h - Math.min(w, h) * 0.65) / 2), Math.round(Math.min(w, h) * 0.65), Math.round(Math.min(w, h) * 0.65)], [0, 0, w, h]]
         : [[0, 0, w, h]];
-
-      for (const [sx, sy, sw, sh] of boxes) {
-        const normal = decodeRectWithJsQr(source, sx, sy, sw, sh, false);
-        if (normal) return normal;
-      }
-      for (const [sx, sy, sw, sh] of boxes) {
-        const hc = decodeRectWithJsQr(source, sx, sy, sw, sh, true);
-        if (hc) return hc;
-      }
+      for (const b of boxes) { const r = decodeRect(source, ...b, false); if (r) return r; }
+      for (const b of boxes) { const r = decodeRect(source, ...b, true); if (r) return r; }
       return null;
     }
 
-    function stopScanLoop() {
-      if (scanTimer) {
-        clearInterval(scanTimer);
-        scanTimer = null;
-      }
-    }
-
+    function stopScanLoop() { if (scanTimer) { clearInterval(scanTimer); scanTimer = null; } }
+    function isAutoOn() { return currentRole === "hp" ? autoHp.checked : autoLaptop.checked; }
     function startScanLoop() {
       stopScanLoop();
       scanTimer = setInterval(async () => {
-        if (busyScan || !stream || !autoScanToggle.checked || video.readyState < 2) return;
+        if (busyScan || !stream || !isAutoOn() || video.readyState < 2) return;
         busyScan = true;
         try {
           const raw = await scanSource(video, true);
-          if (raw) {
-            const now = Date.now();
-            if (!(raw === lastSeenRaw && now - lastSeenAt < 3500)) {
-              lastSeenRaw = raw;
-              lastSeenAt = now;
-              addQr(raw, true);
-            }
+          if (raw && !(raw === lastSeenRaw && Date.now() - lastSeenAt < 3500)) {
+            lastSeenRaw = raw; lastSeenAt = Date.now();
+            addQr(raw, true, false);
           }
-        } finally {
-          busyScan = false;
-        }
+        } finally { busyScan = false; }
       }, 450);
     }
 
     async function refreshCameraList() {
       if (!navigator.mediaDevices?.enumerateDevices) return;
       try {
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        const cams = devices.filter(d => d.kind === "videoinput");
-        const prev = cameraSelect.value;
-        cameraSelect.innerHTML = `<option value="">Otomatis (Kamera Belakang)</option>`;
-        cams.forEach((c, i) => {
-          const opt = document.createElement("option");
-          opt.value = c.deviceId;
-          opt.textContent = c.label || `Kamera ${i + 1}`;
-          cameraSelect.appendChild(opt);
+        const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+        [camSelLaptop, camSelHp].forEach(sel => {
+          const prev = sel.value;
+          sel.innerHTML = `<option value="">Otomatis (Kamera Belakang)</option>`;
+          cams.forEach((c, i) => {
+            const opt = document.createElement("option");
+            opt.value = c.deviceId; opt.textContent = c.label || `Kamera ${i + 1}`;
+            sel.appendChild(opt);
+          });
+          if (cams.some(c => c.deviceId === prev)) sel.value = prev;
         });
-        if (cams.some(c => c.deviceId === prev)) cameraSelect.value = prev;
       } catch (_) {}
     }
 
     function stopCamera() {
       stopScanLoop();
-      if (stream) {
-        stream.getTracks().forEach(t => t.stop());
-        stream = null;
-      }
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
       video.srcObject = null;
-      btnStop.disabled = true;
-      btnSnap.disabled = true;
-    }
-
-    function formatCameraError(err) {
-      const name = err?.name || "Error";
-      const msg = err?.message || String(err);
-      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-        return `${name}: Izin kamera ditolak/diblokir.`;
-      }
-      if (name === "NotReadableError" || name === "TrackStartError") {
-        return `${name}: Kamera sedang dipakai aplikasi lain.`;
-      }
-      if (name === "OverconstrainedError") {
-        return `${name}: Resolusi/kamera tidak didukung.`;
-      }
-      return `${name}: ${msg}`;
+      btnStop.disabled = true; btnSnap.disabled = true;
+      btnHpCamToggle.textContent = "Kamera On"; btnHpCamToggle.className = "btn-primary";
+      btnHpSnap.disabled = true;
     }
 
     async function openCameraWithFallback() {
-      const selectedId = cameraSelect.value;
-      const hdBack = {
-        facingMode: { ideal: "environment" },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 }
-      };
-
-      const candidates = selectedId
-        ? [
-            { video: { deviceId: { exact: selectedId }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false },
-            { video: { deviceId: { exact: selectedId } }, audio: false }
-          ]
-        : [
-            { video: hdBack, audio: false },
-            { video: { facingMode: { ideal: "environment" } }, audio: false },
-            { video: true, audio: false }
-          ];
-
+      const id = currentRole === "hp" ? camSelHp.value : camSelLaptop.value;
+      const cands = id
+        ? [{ video: { deviceId: { exact: id }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }, { video: { deviceId: { exact: id } }, audio: false }]
+        : [{ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }, { video: { facingMode: { ideal: "environment" } }, audio: false }, { video: true, audio: false }];
       let lastErr = null;
-      for (const constraints of candidates) {
+      for (const c of cands) {
         try {
-          const s = await navigator.mediaDevices.getUserMedia(constraints);
-          const track = s.getVideoTracks()[0];
-          if (track?.applyConstraints) {
-            try {
-              await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
-            } catch (_) {}
-          }
+          const s = await navigator.mediaDevices.getUserMedia(c);
+          const tr = s.getVideoTracks()[0];
+          if (tr?.applyConstraints) { try { await tr.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (_) {} }
           return s;
-        } catch (e) {
-          lastErr = e;
-        }
+        } catch (e) { lastErr = e; }
       }
       throw lastErr;
     }
 
     async function startCameraFlow() {
-      if (!window.isSecureContext) {
-        statusEl.textContent = "Status: Harus dibuka lewat HTTPS atau localhost.";
-        return;
-      }
-      if (!navigator.mediaDevices?.getUserMedia) {
-        statusEl.textContent = "Status: Browser tidak mendukung getUserMedia.";
-        return;
-      }
-
+      if (!window.isSecureContext) { setStatus("Harus dibuka lewat HTTPS/localhost."); return; }
       try {
         stopCamera();
-        statusEl.textContent = "Status: Meminta izin kamera...";
         stream = await openCameraWithFallback();
         video.srcObject = stream;
         await video.play();
-        btnStop.disabled = false;
-        btnSnap.disabled = false;
+        btnStop.disabled = false; btnSnap.disabled = false;
+        btnHpCamToggle.textContent = "Kamera Off"; btnHpCamToggle.className = "btn-danger";
+        btnHpSnap.disabled = false;
         await refreshCameraList();
         startScanLoop();
-        const engine = barcodeDetector ? "BarcodeDetector+jsQR" : "jsQR";
-        statusEl.textContent = `Status: Kamera aktif (${video.videoWidth}x${video.videoHeight}, ${engine}).`;
+        setStatus(`Kamera aktif (${video.videoWidth}x${video.videoHeight}).`);
       } catch (e) {
         stopCamera();
-        statusEl.textContent = "Status: Gagal akses kamera (" + formatCameraError(e) + ")";
+        setStatus("Gagal akses kamera: " + (e?.name || e));
       }
     }
 
-    btnStart.onclick = startCameraFlow;
-    cameraSelect.onchange = () => {
-      if (stream) startCameraFlow();
-    };
+    function exportCsv() {
+      const header = ["No","Tanggal","NoFaktur","Penjual","Pembeli","DPP","EstHargaJual_11_12","PPN","PPnBM","Status","SelisihPPN12","Catatan"];
+      const rows = records.map((r, i) => [i + 1, r.tanggal, r.nomorFaktur, r.penjual, r.pembeli, r.dpp, r.estHargaJual, r.ppn, r.ppnbm, r.status, r.selisih12, r.catatan]);
+      const csv = [header, ...rows].map(c => c.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+      const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" }));
+      const a = document.createElement("a"); a.href = url; a.download = `rekap-faktur-${currentRoom}.csv`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
 
-    btnStop.onclick = () => {
-      stopCamera();
-      statusEl.textContent = "Status: Kamera dimatikan.";
-    };
+    function clearAll() { records = []; render(); setStatus("Listing dikosongkan."); }
 
-    btnSnap.onclick = async () => {
-      const raw = await scanSource(video, true);
-      if (!raw) {
-        statusEl.textContent = "Status: QR belum terbaca. Coba ganti lensa, jarak 15–25 cm, atau Upload Foto QR.";
-        return;
-      }
-      addQr(raw, false);
-    };
-
-    document.getElementById("fileInput").onchange = (e) => {
-      const file = e.target.files?.[0];
+    function handleFile(input) {
+      const file = input.files?.[0];
       if (!file) return;
       const img = new Image();
       img.onload = async () => {
         const raw = await scanSource(img, false);
         URL.revokeObjectURL(img.src);
-        if (!raw) {
-          statusEl.textContent = "Status: QR tidak terbaca dari foto. Coba crop ke area QR saja.";
-        } else {
-          addQr(raw, false);
-        }
+        if (!raw) setStatus("QR tidak terbaca dari foto.");
+        else { addQr(raw, false, false); closeModal("modalOptions"); }
       };
       img.src = URL.createObjectURL(file);
+    }
+
+    // Events
+    document.getElementById("tabLaptop").onclick = () => { currentRole = "laptop"; connectRoom(); };
+    document.getElementById("tabHp").onclick = () => { currentRole = "hp"; connectRoom(); };
+    document.getElementById("btnSwitchLaptopFromHp").onclick = () => { currentRole = "laptop"; connectRoom(); };
+    document.getElementById("btnNewRoom").onclick = () => { currentRoom = genRoomCode(); currentRole = "laptop"; connectRoom(); };
+    document.getElementById("btnJoinRoom").onclick = () => { const v = document.getElementById("roomInput").value.trim().toUpperCase(); if (v) { currentRoom = v; connectRoom(); } };
+    document.getElementById("btnJoinRoomHp").onclick = () => { const v = document.getElementById("roomInputHp").value.trim().toUpperCase(); if (v) { currentRoom = v; connectRoom(); closeModal("modalOptions"); } };
+    document.getElementById("btnCopyLink").onclick = async () => {
+      const link = buildHpUrl(currentRoom);
+      try { await navigator.clipboard.writeText(link); document.getElementById("roomInfo").textContent = "Link HP disalin!"; }
+      catch (_) { prompt("Salin link HP:", link); }
     };
 
-    document.getElementById("btnManual").onclick = () => {
-      addQr(document.getElementById("manualQr").value, false);
+    btnStart.onclick = startCameraFlow;
+    btnStop.onclick = () => { stopCamera(); setStatus("Kamera dimatikan."); };
+    btnHpCamToggle.onclick = () => { if (stream) { stopCamera(); setStatus("Kamera dimatikan."); } else startCameraFlow(); };
+
+    const doSnap = async () => {
+      const raw = await scanSource(video, true);
+      if (!raw) setStatus("QR belum terbaca. Coba jarak 15–25 cm atau Upload Foto.");
+      else addQr(raw, false, false);
+    };
+    btnSnap.onclick = doSnap;
+    btnHpSnap.onclick = doSnap;
+
+    camSelLaptop.onchange = () => { if (stream) startCameraFlow(); };
+    camSelHp.onchange = () => { if (stream) startCameraFlow(); };
+    document.getElementById("fileInputLaptop").onchange = (e) => handleFile(e.target);
+    document.getElementById("fileInputHp").onchange = (e) => handleFile(e.target);
+
+    document.getElementById("btnOpenOptions").onclick = () => openModal("modalOptions");
+    document.getElementById("btnOpenManual").onclick = () => { document.getElementById("manualHint").textContent = ""; openModal("modalManual"); };
+    document.getElementById("btnOpenManualLaptop").onclick = () => { document.getElementById("manualHint").textContent = ""; openModal("modalManual"); };
+    document.getElementById("btnOpenResults").onclick = () => openModal("modalResults");
+
+    document.getElementById("btnManualSubmit").onclick = () => {
+      const val = document.getElementById("manualQr").value;
+      const ok = addQr(val, false, false);
+      if (ok) { document.getElementById("manualQr").value = ""; closeModal("modalManual"); }
+      else document.getElementById("manualHint").textContent = "Format QR tidak valid atau duplikat.";
     };
 
-    btnCsv.onclick = () => {
-      const header = ["No","Tanggal","NoFaktur","Penjual","Pembeli","DPP","EstHargaJual_11_12","PPN","PPnBM","Status","SelisihPPN12","Catatan"];
-      const rows = records.map((r, i) => [
-        i + 1, r.tanggal, r.nomorFaktur, r.penjual, r.pembeli,
-        r.dpp, r.estHargaJual, r.ppn, r.ppnbm, r.status, r.selisih12, r.catatan
-      ]);
-      const csv = [header, ...rows]
-        .map(cols => cols.map(v => `"${String(v).replace(/"/g, '""')}"`).join(","))
-        .join("\n");
-      const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "rekap-faktur-qr.csv";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    };
+    btnCsvLaptop.onclick = exportCsv;
+    btnCsvHp.onclick = exportCsv;
+    document.getElementById("btnClearLaptop").onclick = clearAll;
+    document.getElementById("btnClearHp").onclick = clearAll;
 
-    document.getElementById("btnClear").onclick = () => {
-      records = [];
-      render();
-      statusEl.textContent = "Status: Listing dikosongkan.";
-    };
-
-    window.addEventListener("pagehide", stopCamera);
+    window.addEventListener("pagehide", () => { stopCamera(); destroyPeer(); });
     refreshCameraList();
     render();
+    connectRoom();
   </script>
 </body>
 </html>
