@@ -3,24 +3,21 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <title>Rekap &amp; Cek QR Faktur Pajak (Mode Room)</title>
+  <title>QR Rechecking (Mode Room)</title>
   <script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="https://unpkg.com/qrcodejs@1.0.0/qrcode.min.js"></script>
   <style>
     * { box-sizing: border-box; }
-    body {
-      font-family: system-ui, -apple-system, sans-serif;
-      margin: 0;
-      background: #f6f7f9;
-      color: #111;
-    }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f6f7f9; color: #111; }
 
-    /* ===== SHARED ===== */
     .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #e5e7eb; color: #334155; white-space: nowrap; }
     .badge.ok { background: #dcfce7; color: #166534; }
     .badge.wait { background: #fef3c7; color: #92400e; }
     .badge.err { background: #fee2e2; color: #991b1b; }
+    .badge.sleep { background: #e2e8f0; color: #475569; }
+    .badge.info { background: #dbeafe; color: #1d4ed8; }
+
     button, .btn-label {
       padding: 10px 14px; border: 0; border-radius: 10px; cursor: pointer;
       font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -32,16 +29,16 @@
     .btn-sm { padding: 7px 11px; font-size: 12px; border-radius: 8px; }
     .ok-txt { color: #0a7a28; font-weight: 700; }
     .warn-txt { color: #b45309; font-weight: 700; }
-    textarea, select, input[type="text"] {
-      width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 9px 10px; font-family: inherit; font-size: 14px;
+    .muted { color: #64748b; font-size: 11.5px; }
+    textarea, select, input[type="text"], input[type="password"] {
+      width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 8px 10px; font-family: inherit; font-size: 13.5px; color: #111; background: #fff;
     }
     textarea { min-height: 92px; }
     .hint { font-size: 12px; color: #475569; margin: 4px 0 0; }
 
-    /* ===== LAYOUT MODE LAPTOP ===== */
-    body.mode-laptop { padding: 14px; }
     .laptop-only { display: block; }
     .hp-only { display: none; }
+    body.mode-laptop { padding: 14px; }
     body.mode-hp .laptop-only { display: none !important; }
     body.mode-hp .hp-only { display: flex !important; }
 
@@ -51,33 +48,26 @@
     .room-code { font-size: 20px; font-weight: 800; letter-spacing: 1px; color: #0f62fe; }
     #pairQr { background: #fff; padding: 8px; border: 1px solid #e2e8f0; border-radius: 10px; }
 
-    /* Tabel Desktop */
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px 6px; text-align: left; }
+    .op-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .op-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+      border-radius: 999px; border: 1px solid #e2e8f0; background: #f8fafc; font-size: 12px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; }
+    .dot.live { background: #16a34a; }
+    .dot.sleep { background: #94a3b8; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px 6px; text-align: left; vertical-align: top; }
     .num { text-align: right; white-space: nowrap; }
 
-    /* ===== LAYOUT MODE HP (1 LAYAR FULL, NO SCROLL) ===== */
-    body.mode-hp {
-      height: 100dvh;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      background: #0f172a;
-      color: #fff;
-    }
-    .hp-topbar {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 10px 12px; background: rgba(15,23,42,.95); z-index: 5; flex-shrink: 0;
-    }
+    body.mode-hp { height: 100dvh; overflow: hidden; display: flex; flex-direction: column; background: #0f172a; color: #fff; }
+    .hp-topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; background: rgba(15,23,42,.95); z-index: 5; flex-shrink: 0; }
     .hp-topbar-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
-    .hp-topbar-actions { display: flex; gap: 6px; }
 
-    .cam-wrap {
-      position: relative; background: #000; overflow: hidden;
-    }
-    body.mode-laptop .cam-wrap { border-radius: 8px; }
-    body.mode-laptop video { width: 100%; max-height: 280px; display: block; object-fit: cover; }
-
+    .cam-wrap { position: relative; background: #000; overflow: hidden; }
+    body.mode-laptop .cam-wrap { border-radius: 8px; height: 280px; }
+    body.mode-laptop video { width: 100%; height: 100%; display: block; object-fit: cover; }
     body.mode-hp .cam-wrap { flex: 1; min-height: 0; width: 100%; }
     body.mode-hp video { width: 100%; height: 100%; display: block; object-fit: cover; }
 
@@ -89,70 +79,55 @@
     }
     .hp-status-bar {
       position: absolute; left: 10px; right: 10px; bottom: 10px;
-      background: rgba(15,23,42,.75); color: #fff;
-      font-size: 12px; padding: 6px 10px; border-radius: 8px;
-      text-align: center; pointer-events: none; backdrop-filter: blur(4px);
+      background: rgba(15,23,42,.82); color: #fff; font-size: 12px; padding: 7px 10px;
+      border-radius: 8px; text-align: center; pointer-events: none; backdrop-filter: blur(4px);
     }
 
     .hp-bottombar {
       display: flex; flex-direction: column; gap: 8px;
-      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
-      background: #0f172a; flex-shrink: 0;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #0f172a; flex-shrink: 0;
     }
     .hp-main-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .hp-main-btns button { padding: 13px 10px; font-size: 15px; border-radius: 12px; }
     .hp-sub-btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
     .hp-sub-btns button { background: #1e293b; color: #e2e8f0; padding: 9px 6px; font-size: 12px; border-radius: 10px; }
 
-    /* ===== POPUP / MODAL ===== */
-    .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(0,0,0,.55);
-      display: none; align-items: flex-end; justify-content: center;
-      z-index: 50;
-    }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
+    body.mode-laptop .modal-backdrop { align-items: center; padding: 16px; }
     .modal-backdrop.open { display: flex; }
     .modal-sheet {
-      width: 100%; max-width: 520px; max-height: 82dvh;
-      background: #fff; color: #111;
-      border-radius: 16px 16px 0 0; padding: 16px;
-      display: flex; flex-direction: column; gap: 10px;
-      overflow-y: auto;
+      width: 100%; max-width: 580px; max-height: 85dvh; background: #fff; color: #111;
+      border-radius: 16px 16px 0 0; padding: 16px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto;
     }
+    body.mode-laptop .modal-sheet { border-radius: 14px; }
     .modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e5e7eb; padding-bottom: 8px; }
     .modal-header h3 { margin: 0; font-size: 16px; }
     .modal-close { background: #f1f5f9; color: #111; padding: 6px 10px; border-radius: 8px; font-size: 13px; }
 
-    /* Kartu Hasil Scan (Mobile - Tanpa Scroll ke Kanan) */
     .result-cards { display: flex; flex-direction: column; gap: 8px; }
-    .r-card {
-      border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; background: #f8fafc;
-      font-size: 12.5px;
-    }
+    .r-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; background: #f8fafc; font-size: 12.5px; }
     .r-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 4px; }
     .r-card-no { font-weight: 700; color: #0f172a; word-break: break-all; }
     .r-card-party { color: #334155; margin-bottom: 6px; word-break: break-word; }
-    .r-card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+    .r-card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
     .r-card-grid div span { color: #64748b; display: block; font-size: 11px; }
-    .r-card-grid div strong { color: #0f172a; }
+    .r-card-grid div strong { color: #0f172a; word-break: break-word; }
   </style>
 </head>
 <body class="mode-laptop">
 
-  <!-- TOPBAR KHUSUS HP -->
   <div class="hp-topbar hp-only">
     <div class="hp-topbar-title">
       <span id="hpRoomLabel">FP----</span>
+      <span id="hpInitialLabel" class="badge info">-</span>
       <span id="connBadgeHp" class="badge wait">Belum</span>
     </div>
-    <div class="hp-topbar-actions">
-      <button id="btnSwitchLaptopFromHp" class="btn-sec btn-sm">Laptop</button>
-    </div>
+    <button id="btnSwitchLaptopFromHp" class="btn-sec btn-sm">Laptop</button>
   </div>
 
-  <!-- HEADER & ROOM KHUSUS LAPTOP -->
   <div class="card laptop-only">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-      <h2 style="margin:0;">Rekap &amp; Cek QR Faktur Pajak</h2>
+      <h2 style="margin:0;">QR Rechecking</h2>
       <span id="connBadge" class="badge wait">Belum Terhubung</span>
     </div>
 
@@ -162,17 +137,23 @@
     </div>
 
     <div class="room-box">
-      <div style="flex:1;min-width:240px;">
-        <div style="font-size:13px;color:#475569;">Kode Room Aktif:</div>
+      <div style="flex:1;min-width:260px;">
+        <div style="font-size:13px;color:#475569;">Kode Room, Inisial &amp; PIN:</div>
         <div class="row" style="margin-top:4px;">
           <span id="roomCodeText" class="room-code">-</span>
-          <input id="roomInput" type="text" placeholder="FP-8421" style="max-width:130px;" />
-          <button id="btnJoinRoom" class="btn-sec btn-sm">Gabung</button>
+          <input id="roomInput" type="text" placeholder="FP-8421" style="max-width:120px;" />
+          <input id="initialInput" type="text" placeholder="Inisial (cth: RMA)" maxlength="8" style="max-width:120px;" />
+          <input id="pinInput" type="password" placeholder="PIN Room" maxlength="12" style="max-width:110px;" />
+          <button id="btnJoinRoom" class="btn-sec btn-sm">Masuk / Terapkan</button>
           <button id="btnNewRoom" class="btn-sec btn-sm">Room Baru</button>
         </div>
         <div class="row">
           <button id="btnCopyLink" class="btn-sec btn-sm">Salin Link HP</button>
           <span id="roomInfo" class="hint" style="margin:0;"></span>
+        </div>
+        <div style="margin-top:10px;">
+          <div style="font-size:12px;font-weight:700;color:#334155;">Operator di Room (LIVE / SLEEP):</div>
+          <div id="operatorsList" class="op-list"></div>
         </div>
       </div>
       <div id="pairQrWrap" style="text-align:center;">
@@ -182,14 +163,12 @@
     </div>
   </div>
 
-  <!-- AREA KAMERA (SHARED) -->
   <div class="cam-wrap" id="camContainer">
     <video id="video" playsinline webkit-playsinline muted autoplay></video>
     <div class="guide" aria-hidden="true"></div>
     <div id="hpStatusBar" class="hp-status-bar hp-only">Siap. Tekan Kamera On untuk mulai.</div>
   </div>
 
-  <!-- TOMBOL BAWAH KHUSUS HP (HANYA ON/OFF, SCAN, DAN 3 TOMBOL POPUP) -->
   <div class="hp-bottombar hp-only">
     <div class="hp-main-btns">
       <button id="btnHpCamToggle" class="btn-primary">Kamera On</button>
@@ -202,12 +181,9 @@
     </div>
   </div>
 
-  <!-- KONTROL KAMERA KHUSUS LAPTOP -->
-  <div class="card laptop-only" style="margin-top:12px;">
+  <div class="card laptop-only">
     <div class="row" style="margin-top:0;">
-      <button id="btnStart" class="btn-primary btn-sm">Nyalakan Kamera</button>
-      <button id="btnStop" class="btn-danger btn-sm" disabled>Matikan</button>
-      <button id="btnSnap" class="btn-sec btn-sm" disabled>Scan Frame</button>
+      <button id="btnOpenCamModalLaptop" class="btn-primary btn-sm">Kamera Scan QR (Opsi)</button>
       <label class="btn-label btn-sec btn-sm">
         Upload Foto QR
         <input id="fileInputLaptop" type="file" accept="image/*" hidden />
@@ -216,34 +192,28 @@
       <button id="btnCsvLaptop" class="btn-sec btn-sm" disabled>Export CSV</button>
       <button id="btnClearLaptop" class="btn-sec btn-sm">Hapus Semua</button>
     </div>
-    <div class="row">
-      <label for="cameraSelectLaptop" style="font-size:12px;font-weight:600;">Kamera:</label>
-      <select id="cameraSelectLaptop" style="max-width:260px;padding:6px;">
-        <option value="">Otomatis (Kamera Belakang)</option>
-      </select>
-      <label style="font-size:12px;display:inline-flex;align-items:center;gap:5px;">
-        <input id="autoScanToggleLaptop" type="checkbox" checked />
-        Auto-scan
-      </label>
-    </div>
     <p id="statusLaptop" class="hint" style="margin-top:8px;">Status: Siap.</p>
   </div>
 
-  <!-- TABEL HASIL KHUSUS LAPTOP -->
   <div class="card laptop-only">
-    <div id="summaryLaptop" style="font-size:13px;font-weight:600;">Total: 0 faktur | DPP: 0 | Est. Harga Jual (11/12): 0 | PPN: 0</div>
+    <div id="summaryLaptop" style="font-size:13px;font-weight:600;">Total: 0 faktur | Harga Jual (11/12): 0 | DPP: 0 | PPN: 0 | PPnBM: 0</div>
     <div style="overflow-x:auto;margin-top:8px;">
       <table>
         <thead>
           <tr>
-            <th>#</th>
+            <th>No.</th>
+            <th>Operator</th>
             <th>Tanggal</th>
             <th>No. Faktur</th>
-            <th>Penjual &rarr; Pembeli</th>
+            <th>Tipe Faktur</th>
+            <th>Penjual &amp; NPWP</th>
+            <th>Pembeli &amp; NPWP</th>
+            <th class="num">Harga Jual (11/12)</th>
             <th class="num">DPP</th>
-            <th class="num">Est. Harga Jual (11/12)</th>
             <th class="num">PPN</th>
+            <th class="num">PPnBM</th>
             <th class="num">Selisih PPN 12%</th>
+            <th>Status Faktur</th>
             <th>Status Cek</th>
           </tr>
         </thead>
@@ -252,7 +222,6 @@
     </div>
   </div>
 
-  <!-- ===== MODAL 1: OPSI KAMERA & ROOM (HP) ===== -->
   <div id="modalOptions" class="modal-backdrop">
     <div class="modal-sheet">
       <div class="modal-header">
@@ -275,9 +244,11 @@
       </label>
       <hr style="border:0;border-top:1px solid #e5e7eb;width:100%;margin:4px 0;" />
       <div>
-        <label style="font-size:13px;font-weight:600;">Kode Room (Laptop)</label>
+        <label style="font-size:13px;font-weight:600;">Login Room (Kode, Inisial &amp; PIN)</label>
         <div class="row" style="margin-top:4px;">
           <input id="roomInputHp" type="text" placeholder="FP-8421" style="flex:1;" />
+          <input id="initialInputHp" type="text" placeholder="Inisial" maxlength="8" style="max-width:100px;" />
+          <input id="pinInputHp" type="password" placeholder="PIN" maxlength="12" style="max-width:95px;" />
           <button id="btnJoinRoomHp" class="btn-primary btn-sm">Gabung</button>
         </div>
         <p id="roomInfoHp" class="hint"></p>
@@ -285,7 +256,31 @@
     </div>
   </div>
 
-  <!-- ===== MODAL 2: INPUT MANUAL QR ===== -->
+  <div id="modalCamLaptop" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>Kamera Scan QR (Laptop)</h3>
+        <button class="modal-close" data-close="modalCamLaptop">Tutup</button>
+      </div>
+      <div id="laptopCamSlot"></div>
+      <div class="row" style="margin-top:0;">
+        <button id="btnStart" class="btn-primary btn-sm">Nyalakan Kamera</button>
+        <button id="btnStop" class="btn-danger btn-sm" disabled>Matikan</button>
+        <button id="btnSnap" class="btn-sec btn-sm" disabled>Scan Frame</button>
+      </div>
+      <div class="row" style="margin-top:0;">
+        <label for="cameraSelectLaptop" style="font-size:12px;font-weight:600;">Kamera:</label>
+        <select id="cameraSelectLaptop" style="max-width:260px;padding:6px;">
+          <option value="">Otomatis (Kamera Belakang)</option>
+        </select>
+        <label style="font-size:12px;display:inline-flex;align-items:center;gap:5px;">
+          <input id="autoScanToggleLaptop" type="checkbox" checked />
+          Auto-scan
+        </label>
+      </div>
+    </div>
+  </div>
+
   <div id="modalManual" class="modal-backdrop">
     <div class="modal-sheet">
       <div class="modal-header">
@@ -298,7 +293,6 @@
     </div>
   </div>
 
-  <!-- ===== MODAL 3: HASIL SCAN (KARTU TANPA SCROLL KANAN) ===== -->
   <div id="modalResults" class="modal-backdrop">
     <div class="modal-sheet">
       <div class="modal-header">
@@ -317,27 +311,37 @@
   <canvas id="canvas" hidden></canvas>
 
   <script>
-    const STORAGE_KEY = "faktur_qr_records_v1";
-    const PEER_PREFIX = "fakturqr-room-v1-";
+    const STORAGE_KEY = "faktur_qr_records_v3";
+    const PEER_PREFIX = "qrrecheck-room-v1-";
+    const SLEEP_AFTER_MS = 22000;
+
     let records = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-    let stream = null;
-    let scanTimer = null;
-    let busyScan = false;
-    let lastSeenRaw = "";
-    let lastSeenAt = 0;
-    let barcodeDetector = null;
-    let peer = null;
-    let hostConns = [];
-    let clientConn = null;
+    records.forEach((r, i) => {
+      if (!r.seq) r.seq = records.length - i;
+      if (!r.operator) r.operator = "-";
+      if (!r.tipeFaktur) {
+        const info = getInvoiceTypeFromNo(r.nomorFaktur || "");
+        r.tipeFaktur = info.label;
+      }
+    });
+
+    let stream = null, scanTimer = null, busyScan = false, lastSeenRaw = "", lastSeenAt = 0;
+    let barcodeDetector = null, peer = null, hostConns = [], clientConn = null;
+    let heartbeatTimer = null, presenceSweepTimer = null;
+    const roomOperators = new Map(); // peerId -> { initial, role, state, lastSeen }
 
     const params = new URLSearchParams(location.search);
     let currentRole = params.get("role") === "hp" ? "hp" : (window.innerWidth < 768 ? "hp" : "laptop");
-    let currentRoom = (params.get("room") || localStorage.getItem("faktur_last_room") || genRoomCode()).toUpperCase();
+    let currentRoom = (params.get("room") || localStorage.getItem("qrrecheck_room") || genRoomCode()).toUpperCase();
+    let currentInitial = (params.get("init") || localStorage.getItem("qrrecheck_initial") || (currentRole === "hp" ? "HP1" : "HOST")).toUpperCase().slice(0, 8);
+    let currentPin = (params.get("pin") || localStorage.getItem("qrrecheck_pin") || "").trim();
 
     if ("BarcodeDetector" in window) {
       try { barcodeDetector = new BarcodeDetector({ formats: ["qr_code"] }); } catch (_) {}
     }
 
+    const camContainer = document.getElementById("camContainer");
+    const laptopCamSlot = document.getElementById("laptopCamSlot");
     const video = document.getElementById("video");
     const canvas = document.getElementById("canvas");
     const hpStatusBar = document.getElementById("hpStatusBar");
@@ -348,6 +352,7 @@
     const summaryHp = document.getElementById("summaryHp");
     const hpCount = document.getElementById("hpCount");
     const resCountModal = document.getElementById("resCountModal");
+    const operatorsList = document.getElementById("operatorsList");
 
     const camSelLaptop = document.getElementById("cameraSelectLaptop");
     const camSelHp = document.getElementById("cameraSelectHp");
@@ -365,6 +370,15 @@
     const fmt = (n) => new Intl.NumberFormat("id-ID").format(n);
     function genRoomCode() { return `FP-${Math.floor(1000 + Math.random() * 9000)}`; }
 
+    function getInvoiceTypeFromNo(nomorFaktur) {
+      const clean = String(nomorFaktur || "").replace(/[^0-9A-Za-z]/g, "");
+      if (clean.length < 3) return { code: "?", label: "Cek", isReplacement: false };
+      const ch = clean.charAt(2);
+      if (ch === "0") return { code: "0", label: "Baru", isReplacement: false };
+      if (ch === "1") return { code: "1", label: "Pengganti", isReplacement: true };
+      return { code: ch, label: `Cek (${ch})`, isReplacement: true };
+    }
+
     function setStatus(msg) {
       hpStatusBar.textContent = msg;
       statusLaptop.textContent = "Status: " + msg;
@@ -378,18 +392,21 @@
     }
 
     function openModal(id) { document.getElementById(id).classList.add("open"); }
-    function closeModal(id) { document.getElementById(id).classList.remove("open"); }
-    document.querySelectorAll("[data-close]").forEach(btn => {
-      btn.onclick = () => closeModal(btn.dataset.close);
-    });
+    function closeModal(id) {
+      document.getElementById(id).classList.remove("open");
+      if (id === "modalCamLaptop" && currentRole === "laptop") stopCamera();
+    }
+    document.querySelectorAll("[data-close]").forEach(btn => { btn.onclick = () => closeModal(btn.dataset.close); });
     document.querySelectorAll(".modal-backdrop").forEach(bd => {
-      bd.onclick = (e) => { if (e.target === bd) bd.classList.remove("open"); };
+      bd.onclick = (e) => { if (e.target === bd) closeModal(bd.id); };
     });
 
     function buildHpUrl(room) {
       const u = new URL(location.href);
       u.searchParams.set("room", room);
       u.searchParams.set("role", "hp");
+      if (currentPin) u.searchParams.set("pin", currentPin);
+      else u.searchParams.delete("pin");
       return u.toString();
     }
 
@@ -401,19 +418,82 @@
       }
     }
 
+    function renderOperators() {
+      const now = Date.now();
+      const items = [...roomOperators.entries()].map(([id, info]) => {
+        const isAlive = info.state === "live" && (now - info.lastSeen < SLEEP_AFTER_MS);
+        return { id, ...info, computedState: isAlive ? "live" : "sleep" };
+      });
+      if (!items.length) {
+        operatorsList.innerHTML = `<span class="muted">Belum ada operator lain di room.</span>`;
+        return;
+      }
+      operatorsList.innerHTML = items.map(op => `
+        <span class="op-chip" title="${op.role.toUpperCase()} (${op.id})">
+          <span class="dot ${op.computedState}"></span>
+          <strong>${op.initial}</strong>
+          <span class="badge ${op.computedState === "live" ? "ok" : "sleep"}">${op.computedState.toUpperCase()}</span>
+        </span>
+      `).join("");
+    }
+
+    function placeCameraForRole() {
+      if (currentRole === "laptop") laptopCamSlot.appendChild(camContainer);
+      else document.body.insertBefore(camContainer, document.querySelector(".hp-bottombar"));
+    }
+
     function updateRoleUI() {
       document.body.className = currentRole === "hp" ? "mode-hp" : "mode-laptop";
       document.getElementById("tabLaptop").className = currentRole === "laptop" ? "btn-primary btn-sm" : "btn-sec btn-sm";
       document.getElementById("tabHp").className = currentRole === "hp" ? "btn-primary btn-sm" : "btn-sec btn-sm";
       document.getElementById("roomCodeText").textContent = currentRoom;
       document.getElementById("hpRoomLabel").textContent = currentRoom;
+      document.getElementById("hpInitialLabel").textContent = currentInitial || "-";
       document.getElementById("roomInput").value = currentRoom;
       document.getElementById("roomInputHp").value = currentRoom;
-      localStorage.setItem("faktur_last_room", currentRoom);
+      document.getElementById("initialInput").value = currentInitial;
+      document.getElementById("initialInputHp").value = currentInitial;
+      document.getElementById("pinInput").value = currentPin;
+      document.getElementById("pinInputHp").value = currentPin;
+
+      localStorage.setItem("qrrecheck_room", currentRoom);
+      localStorage.setItem("qrrecheck_initial", currentInitial);
+      localStorage.setItem("qrrecheck_pin", currentPin);
+
+      placeCameraForRole();
       renderPairQr();
+      renderOperators();
+    }
+
+    function stopPresenceTimers() {
+      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+      if (presenceSweepTimer) { clearInterval(presenceSweepTimer); presenceSweepTimer = null; }
+    }
+
+    function sendPresence(state) {
+      if (currentRole === "hp" && clientConn && clientConn.open) {
+        try {
+          clientConn.send({
+            type: "presence",
+            initial: currentInitial || "HP",
+            state: state || (document.hidden ? "sleep" : "live")
+          });
+        } catch (_) {}
+      }
+      if (currentRole === "laptop" && peer?.id) {
+        roomOperators.set(peer.id, {
+          initial: currentInitial || "HOST",
+          role: "laptop",
+          state: state || (document.hidden ? "sleep" : "live"),
+          lastSeen: Date.now()
+        });
+        renderOperators();
+      }
     }
 
     function destroyPeer() {
+      stopPresenceTimers();
+      roomOperators.clear();
       hostConns = []; clientConn = null;
       if (peer) { try { peer.destroy(); } catch (_) {} peer = null; }
     }
@@ -426,23 +506,57 @@
       const hostId = PEER_PREFIX + currentRoom.replace(/[^A-Z0-9-]/g, "");
       if (currentRole === "laptop") {
         setBadge("Menunggu HP", "wait");
-        document.getElementById("roomInfo").textContent = "Scan QR di samping pakai HP.";
+        document.getElementById("roomInfo").textContent = currentPin ? "Room terkunci PIN." : "Room terbuka (tanpa PIN).";
         peer = new Peer(hostId);
-        peer.on("open", () => setBadge(`Siap (${currentRoom})`, "wait"));
+        peer.on("open", (id) => {
+          setBadge(`Siap (${currentRoom})`, "wait");
+          roomOperators.set(id, { initial: currentInitial || "HOST", role: "laptop", state: document.hidden ? "sleep" : "live", lastSeen: Date.now() });
+          renderOperators();
+          presenceSweepTimer = setInterval(renderOperators, 5000);
+        });
         peer.on("connection", (conn) => {
-          hostConns.push(conn);
-          conn.on("open", () => {
-            setBadge(`HP Aktif (${hostConns.length})`, "ok");
-            document.getElementById("roomInfo").textContent = "HP terhubung. Scan otomatis masuk.";
-          });
           conn.on("data", (msg) => {
+            if (msg?.type === "hello") {
+              if (currentPin && (msg.pin || "").trim() !== currentPin) {
+                try { conn.send({ type: "auth_fail", reason: "PIN room salah." }); } catch (_) {}
+                setTimeout(() => { try { conn.close(); } catch (_) {} }, 300);
+                return;
+              }
+              conn._authed = true;
+              conn._initial = (msg.initial || "HP").toUpperCase().slice(0, 8);
+              if (!hostConns.includes(conn)) hostConns.push(conn);
+              roomOperators.set(conn.peer, { initial: conn._initial, role: "hp", state: msg.state || "live", lastSeen: Date.now() });
+              renderOperators();
+              setBadge(`HP Aktif (${hostConns.length})`, "ok");
+              try { conn.send({ type: "auth_ok", room: currentRoom }); } catch (_) {}
+              return;
+            }
+            if (!conn._authed) return;
+
+            if (msg?.type === "presence") {
+              roomOperators.set(conn.peer, {
+                initial: (msg.initial || conn._initial || "HP").toUpperCase().slice(0, 8),
+                role: "hp",
+                state: msg.state === "sleep" ? "sleep" : "live",
+                lastSeen: Date.now()
+              });
+              renderOperators();
+              return;
+            }
+
             if (msg?.type === "qr" && msg.raw) {
-              const added = addQr(msg.raw, false, true);
-              try { conn.send({ type: "ack", ok: added }); } catch (_) {}
+              const op = (msg.initial || conn._initial || "HP").toUpperCase().slice(0, 8);
+              roomOperators.set(conn.peer, { initial: op, role: "hp", state: "live", lastSeen: Date.now() });
+              renderOperators();
+              const res = addQr(msg.raw, false, true, op);
+              try { conn.send({ type: "ack", ok: res.ok, tipeFaktur: res.tipeFaktur, nomorFaktur: res.nomorFaktur }); } catch (_) {}
             }
           });
+
           conn.on("close", () => {
             hostConns = hostConns.filter(c => c !== conn);
+            const existing = roomOperators.get(conn.peer);
+            if (existing) { existing.state = "sleep"; renderOperators(); }
             setBadge(hostConns.length ? `HP Aktif (${hostConns.length})` : `Siap (${currentRoom})`, hostConns.length ? "ok" : "wait");
           });
         });
@@ -452,31 +566,51 @@
         });
       } else {
         setBadge("Menghubungkan...", "wait");
-        document.getElementById("roomInfoHp").textContent = `Mencari Laptop di room ${currentRoom}...`;
+        document.getElementById("roomInfoHp").textContent = `Masuk room ${currentRoom} sebagai ${currentInitial}...`;
         peer = new Peer();
         peer.on("open", () => {
           clientConn = peer.connect(hostId, { reliable: true });
           clientConn.on("open", () => {
-            setBadge("Terhubung", "ok");
-            document.getElementById("roomInfoHp").textContent = "Terhubung! Hasil scan otomatis dikirim ke Laptop.";
+            clientConn.send({
+              type: "hello",
+              initial: currentInitial || "HP",
+              pin: currentPin,
+              state: document.hidden ? "sleep" : "live"
+            });
+            heartbeatTimer = setInterval(() => sendPresence(document.hidden ? "sleep" : "live"), 8000);
           });
           clientConn.on("data", (msg) => {
-            if (msg?.type === "ack") {
-              setStatus(msg.ok ? "Terkirim & tersimpan di Laptop." : "Terkirim (duplikat di Laptop).");
+            if (msg?.type === "auth_ok") {
+              setBadge("Terhubung", "ok");
+              document.getElementById("roomInfoHp").textContent = `Terhubung ke ${currentRoom} (${currentInitial}).`;
+            } else if (msg?.type === "auth_fail") {
+              setBadge("PIN Salah", "err");
+              document.getElementById("roomInfoHp").textContent = msg.reason || "PIN room tidak sesuai.";
+              setStatus("Gagal masuk room: PIN salah.");
+            } else if (msg?.type === "ack") {
+              setStatus(`Terkirim ke Laptop • ${msg.nomorFaktur || ""} [${msg.tipeFaktur || ""}]`);
             }
           });
-          clientConn.on("close", () => setBadge("Terputus", "err"));
+          clientConn.on("close", () => { stopPresenceTimers(); setBadge("Terputus", "err"); });
         });
         peer.on("error", () => {
           setBadge("Gagal Konek", "err");
-          document.getElementById("roomInfoHp").textContent = "Pastikan Laptop membuka room yang sama.";
+          document.getElementById("roomInfoHp").textContent = "Pastikan Laptop membuka room & PIN yang sama.";
         });
       }
     }
 
     function sendToLaptopIfNeeded(rawQr, rec) {
       if (currentRole === "hp" && clientConn && clientConn.open) {
-        try { clientConn.send({ type: "qr", raw: rawQr, noFaktur: rec?.nomorFaktur || "" }); return true; } catch (_) {}
+        try {
+          clientConn.send({
+            type: "qr",
+            raw: rawQr,
+            initial: currentInitial || "HP",
+            noFaktur: rec?.nomorFaktur || ""
+          });
+          return true;
+        } catch (_) {}
       }
       return false;
     }
@@ -488,12 +622,23 @@
     }
 
     function parseAndCheck(rawQr) {
-      const parts = String(rawQr).trim().split("#");
+      const cleanRaw = String(rawQr).trim();
+      const parts = cleanRaw.split("#");
       if (parts.length < 9) return null;
-      const penjual = parts[0].trim(), pembeli = parts[2].trim(), nomorFaktur = parts[4].trim(), tanggal = parts[5].trim();
-      const dpp = parseRupiah(parts[6]), ppn = parseRupiah(parts[7]), ppnbm = parseRupiah(parts[8]) ?? 0;
-      const status = (parts[9] || "").trim();
+
+      const penjual = parts[0].trim();
+      const npwpPenjual = (parts[1] || "").trim() || "-";
+      const pembeli = parts[2].trim();
+      const npwpPembeli = (parts[3] || "").trim() || "-";
+      const nomorFaktur = parts[4].trim();
+      const tanggal = parts[5].trim();
+      const dpp = parseRupiah(parts[6]);
+      const ppn = parseRupiah(parts[7]);
+      const ppnbm = parseRupiah(parts[8]) ?? 0;
+      const status = (parts[9] || "").trim() || "-";
       if (dpp === null || ppn === null) return null;
+
+      const invType = getInvoiceTypeFromNo(nomorFaktur);
       const estHargaJual = Math.round(dpp * 12 / 11);
       const selisih12 = ppn - Math.round(dpp * 0.12);
       const cocok12 = Math.abs(selisih12) <= 2;
@@ -501,45 +646,82 @@
       const isApproved = status.toUpperCase() === "APPROVED";
       const valid = (cocok12 || cocok11) && isApproved;
       const catatan = cocok12 && isApproved ? "VALID (11/12 & 12%)" : cocok12 ? "CEK STATUS" : cocok11 ? "VALID (11%)" : `SELISIH (${fmt(selisih12)})`;
-      return { tanggal, nomorFaktur, penjual, pembeli, dpp, estHargaJual, ppn, ppnbm, status, selisih12, valid, catatan };
+
+      return {
+        rawQr: cleanRaw, tanggal, nomorFaktur,
+        tipeFaktur: invType.label, isReplacement: invType.isReplacement,
+        penjual, npwpPenjual, pembeli, npwpPembeli,
+        dpp, estHargaJual, ppn, ppnbm, status, selisih12, valid, catatan
+      };
+    }
+
+    function statusBadgeClass(st) {
+      const u = String(st || "").toUpperCase();
+      if (u === "APPROVED") return "badge ok";
+      if (u === "-" || !u) return "badge wait";
+      return "badge err";
     }
 
     function render() {
+      records.sort((a, b) => (Number(b.seq) || 0) - (Number(a.seq) || 0));
       tbodyLaptop.innerHTML = "";
       resultCards.innerHTML = "";
-      records.forEach((r, idx) => {
-        // Row tabel Laptop
+
+      records.forEach((r) => {
+        const stVal = r.status || "-";
+        const seqNum = r.seq || 0;
+        const tipe = r.tipeFaktur || getInvoiceTypeFromNo(r.nomorFaktur).label;
+        const isRep = tipe === "Pengganti" || r.isReplacement;
+
         const tr = document.createElement("tr");
         tr.innerHTML = `
-          <td>${idx + 1}</td><td>${r.tanggal}</td><td>${r.nomorFaktur}</td>
-          <td>${r.penjual} &rarr; ${r.pembeli}</td>
-          <td class="num">${fmt(r.dpp)}</td><td class="num">${fmt(r.estHargaJual)}</td>
-          <td class="num">${fmt(r.ppn)}</td><td class="num">${fmt(r.selisih12)}</td>
+          <td><strong>#${seqNum}</strong></td>
+          <td><span class="badge info">${r.operator || "-"}</span></td>
+          <td>${r.tanggal}</td>
+          <td>${r.nomorFaktur}</td>
+          <td><span class="badge ${isRep ? "wait" : "ok"}">${tipe}</span></td>
+          <td><div><strong>${r.penjual}</strong></div><div class="muted">${r.npwpPenjual || "-"}</div></td>
+          <td><div><strong>${r.pembeli}</strong></div><div class="muted">${r.npwpPembeli || "-"}</div></td>
+          <td class="num"><strong>${fmt(r.estHargaJual)}</strong></td>
+          <td class="num">${fmt(r.dpp)}</td>
+          <td class="num">${fmt(r.ppn)}</td>
+          <td class="num">${fmt(r.ppnbm ?? 0)}</td>
+          <td class="num">${fmt(r.selisih12)}</td>
+          <td><span class="${statusBadgeClass(stVal)}">${stVal}</span></td>
           <td class="${r.valid ? "ok-txt" : "warn-txt"}">${r.catatan}</td>`;
         tbodyLaptop.appendChild(tr);
 
-        // Card vertikal HP (tidak perlu scroll ke kanan)
         const card = document.createElement("div");
         card.className = "r-card";
         card.innerHTML = `
           <div class="r-card-top">
-            <span class="r-card-no">#${idx + 1} &bull; ${r.nomorFaktur}</span>
-            <span class="${r.valid ? "ok-txt" : "warn-txt"}" style="font-size:11px;white-space:nowrap;">${r.catatan}</span>
+            <span class="r-card-no">#${seqNum} &bull; ${r.nomorFaktur}</span>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              <span class="badge ${isRep ? "wait" : "ok"}">${tipe}</span>
+              <span class="${statusBadgeClass(stVal)}">${stVal}</span>
+            </div>
           </div>
-          <div class="r-card-party">${r.penjual} &rarr; ${r.pembeli} (${r.tanggal})</div>
+          <div class="r-card-party">
+            <div><strong>Operator:</strong> ${r.operator || "-"} &bull; <strong>Tanggal:</strong> ${r.tanggal}</div>
+            <div><strong>Penjual:</strong> ${r.penjual} <span class="muted">(${r.npwpPenjual || "-"})</span></div>
+            <div><strong>Pembeli:</strong> ${r.pembeli} <span class="muted">(${r.npwpPembeli || "-"})</span></div>
+          </div>
           <div class="r-card-grid">
+            <div><span>Harga Jual (11/12)</span><strong>${fmt(r.estHargaJual)}</strong></div>
             <div><span>DPP</span><strong>${fmt(r.dpp)}</strong></div>
-            <div><span>Est. Harga Jual (11/12)</span><strong>${fmt(r.estHargaJual)}</strong></div>
             <div><span>PPN</span><strong>${fmt(r.ppn)}</strong></div>
+            <div><span>PPnBM</span><strong>${fmt(r.ppnbm ?? 0)}</strong></div>
             <div><span>Selisih PPN 12%</span><strong>${fmt(r.selisih12)}</strong></div>
+            <div><span>Status Cek</span><strong class="${r.valid ? "ok-txt" : "warn-txt"}">${r.catatan}</strong></div>
           </div>`;
         resultCards.appendChild(card);
       });
 
-      const totDpp = records.reduce((a, b) => a + b.dpp, 0);
       const totEst = records.reduce((a, b) => a + b.estHargaJual, 0);
+      const totDpp = records.reduce((a, b) => a + b.dpp, 0);
       const totPpn = records.reduce((a, b) => a + b.ppn, 0);
-      const sumTxt = `Total: ${records.length} faktur | DPP: ${fmt(totDpp)} | Est. Harga Jual: ${fmt(totEst)} | PPN: ${fmt(totPpn)}`;
+      const totPpnbm = records.reduce((a, b) => a + (b.ppnbm || 0), 0);
+      const sumTxt = `Total: ${records.length} faktur | Harga Jual (11/12): ${fmt(totEst)} | DPP: ${fmt(totDpp)} | PPN: ${fmt(totPpn)} | PPnBM: ${fmt(totPpnbm)}`;
       summaryLaptop.textContent = sumTxt;
       summaryHp.textContent = sumTxt;
       hpCount.textContent = records.length;
@@ -549,18 +731,21 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
     }
 
-    function addQr(rawQr, fromAuto = false, fromRemote = false) {
+    function addQr(rawQr, fromAuto = false, fromRemote = false, opInitial = null) {
       const rec = parseAndCheck(rawQr);
-      if (!rec) { if (!fromAuto) setStatus("QR bukan format faktur (#)."); return false; }
+      if (!rec) { if (!fromAuto) setStatus("QR bukan format faktur (#)."); return { ok: false }; }
       if (records.some(x => x.nomorFaktur === rec.nomorFaktur)) {
-        if (!fromAuto) setStatus(`Duplikat: ${rec.nomorFaktur} sudah ada.`);
-        return false;
+        if (!fromAuto) setStatus(`Duplikat: ${rec.nomorFaktur} (${rec.tipeFaktur}).`);
+        return { ok: false, tipeFaktur: rec.tipeFaktur, nomorFaktur: rec.nomorFaktur };
       }
-      records.unshift(rec);
+      const nextSeq = records.reduce((m, x) => Math.max(m, Number(x.seq) || 0), 0) + 1;
+      const actor = (opInitial || currentInitial || "-").toUpperCase();
+      records.unshift({ seq: nextSeq, operator: actor, ...rec });
       render();
       const sent = !fromRemote && sendToLaptopIfNeeded(rawQr, rec);
-      setStatus(fromRemote ? `Diterima dari HP: ${rec.nomorFaktur}` : sent ? `Tersimpan & dikirim: ${rec.nomorFaktur}` : `Tersimpan: ${rec.nomorFaktur}`);
-      return true;
+      const notif = `${fromRemote ? "Diterima" : sent ? "Terkirim" : "Tersimpan"} #${nextSeq} [${actor}] • ${rec.nomorFaktur} • Faktur ${rec.tipeFaktur}`;
+      setStatus(notif);
+      return { ok: true, tipeFaktur: rec.tipeFaktur, nomorFaktur: rec.nomorFaktur };
     }
 
     function boostContrast(data) {
@@ -682,11 +867,16 @@
     }
 
     function exportCsv() {
-      const header = ["No","Tanggal","NoFaktur","Penjual","Pembeli","DPP","EstHargaJual_11_12","PPN","PPnBM","Status","SelisihPPN12","Catatan"];
-      const rows = records.map((r, i) => [i + 1, r.tanggal, r.nomorFaktur, r.penjual, r.pembeli, r.dpp, r.estHargaJual, r.ppn, r.ppnbm, r.status, r.selisih12, r.catatan]);
+      const ordered = [...records].sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+      const header = ["No","Operator","Tanggal","NoFaktur","TipeFaktur","Penjual","NPWP_Penjual","Pembeli","NPWP_Pembeli","HargaJual_11_12","DPP","PPN","PPnBM","SelisihPPN12","StatusFaktur","StatusCek","RawQR"];
+      const rows = ordered.map((r) => [
+        r.seq, r.operator || "-", r.tanggal, r.nomorFaktur, r.tipeFaktur || "-",
+        r.penjual, r.npwpPenjual || "-", r.pembeli, r.npwpPembeli || "-",
+        r.estHargaJual, r.dpp, r.ppn, r.ppnbm ?? 0, r.selisih12, r.status, r.catatan, r.rawQr || ""
+      ]);
       const csv = [header, ...rows].map(c => c.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
       const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" }));
-      const a = document.createElement("a"); a.href = url; a.download = `rekap-faktur-${currentRoom}.csv`; a.click();
+      const a = document.createElement("a"); a.href = url; a.download = `qr-rechecking-${currentRoom}.csv`; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
@@ -705,19 +895,39 @@
       img.src = URL.createObjectURL(file);
     }
 
-    // Events
-    document.getElementById("tabLaptop").onclick = () => { currentRole = "laptop"; connectRoom(); };
-    document.getElementById("tabHp").onclick = () => { currentRole = "hp"; connectRoom(); };
-    document.getElementById("btnSwitchLaptopFromHp").onclick = () => { currentRole = "laptop"; connectRoom(); };
+    document.getElementById("tabLaptop").onclick = () => { stopCamera(); currentRole = "laptop"; connectRoom(); };
+    document.getElementById("tabHp").onclick = () => { closeModal("modalCamLaptop"); currentRole = "hp"; connectRoom(); };
+    document.getElementById("btnSwitchLaptopFromHp").onclick = () => { stopCamera(); currentRole = "laptop"; connectRoom(); };
     document.getElementById("btnNewRoom").onclick = () => { currentRoom = genRoomCode(); currentRole = "laptop"; connectRoom(); };
-    document.getElementById("btnJoinRoom").onclick = () => { const v = document.getElementById("roomInput").value.trim().toUpperCase(); if (v) { currentRoom = v; connectRoom(); } };
-    document.getElementById("btnJoinRoomHp").onclick = () => { const v = document.getElementById("roomInputHp").value.trim().toUpperCase(); if (v) { currentRoom = v; connectRoom(); closeModal("modalOptions"); } };
+
+    document.getElementById("btnJoinRoom").onclick = () => {
+      const r = document.getElementById("roomInput").value.trim().toUpperCase();
+      const ini = document.getElementById("initialInput").value.trim().toUpperCase().slice(0, 8);
+      const pin = document.getElementById("pinInput").value.trim();
+      if (r) currentRoom = r;
+      if (ini) currentInitial = ini;
+      currentPin = pin;
+      connectRoom();
+    };
+
+    document.getElementById("btnJoinRoomHp").onclick = () => {
+      const r = document.getElementById("roomInputHp").value.trim().toUpperCase();
+      const ini = document.getElementById("initialInputHp").value.trim().toUpperCase().slice(0, 8);
+      const pin = document.getElementById("pinInputHp").value.trim();
+      if (r) currentRoom = r;
+      if (ini) currentInitial = ini;
+      currentPin = pin;
+      connectRoom();
+      closeModal("modalOptions");
+    };
+
     document.getElementById("btnCopyLink").onclick = async () => {
       const link = buildHpUrl(currentRoom);
       try { await navigator.clipboard.writeText(link); document.getElementById("roomInfo").textContent = "Link HP disalin!"; }
       catch (_) { prompt("Salin link HP:", link); }
     };
 
+    document.getElementById("btnOpenCamModalLaptop").onclick = () => openModal("modalCamLaptop");
     btnStart.onclick = startCameraFlow;
     btnStop.onclick = () => { stopCamera(); setStatus("Kamera dimatikan."); };
     btnHpCamToggle.onclick = () => { if (stream) { stopCamera(); setStatus("Kamera dimatikan."); } else startCameraFlow(); };
@@ -742,8 +952,8 @@
 
     document.getElementById("btnManualSubmit").onclick = () => {
       const val = document.getElementById("manualQr").value;
-      const ok = addQr(val, false, false);
-      if (ok) { document.getElementById("manualQr").value = ""; closeModal("modalManual"); }
+      const res = addQr(val, false, false);
+      if (res.ok) { document.getElementById("manualQr").value = ""; closeModal("modalManual"); }
       else document.getElementById("manualHint").textContent = "Format QR tidak valid atau duplikat.";
     };
 
@@ -752,7 +962,15 @@
     document.getElementById("btnClearLaptop").onclick = clearAll;
     document.getElementById("btnClearHp").onclick = clearAll;
 
-    window.addEventListener("pagehide", () => { stopCamera(); destroyPeer(); });
+    document.addEventListener("visibilitychange", () => {
+      sendPresence(document.hidden ? "sleep" : "live");
+    });
+    window.addEventListener("pagehide", () => {
+      sendPresence("sleep");
+      stopCamera();
+      destroyPeer();
+    });
+
     refreshCameraList();
     render();
     connectRoom();
