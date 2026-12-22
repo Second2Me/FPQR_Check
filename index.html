@@ -138,12 +138,12 @@
 
     <div class="room-box">
       <div style="flex:1;min-width:260px;">
-        <div style="font-size:13px;color:#475569;">Kode Room, Inisial &amp; PIN:</div>
+        <div style="font-size:13px;color:#475569;">Kode Room, Inisial &amp; PIN (kosongkan PIN jika bebas masuk):</div>
         <div class="row" style="margin-top:4px;">
           <span id="roomCodeText" class="room-code">-</span>
           <input id="roomInput" type="text" placeholder="FP-8421" style="max-width:120px;" />
           <input id="initialInput" type="text" placeholder="Inisial (cth: RMA)" maxlength="8" style="max-width:120px;" />
-          <input id="pinInput" type="password" placeholder="PIN Room" maxlength="12" style="max-width:110px;" />
+          <input id="pinInput" type="password" placeholder="PIN (opsional)" maxlength="12" style="max-width:120px;" />
           <button id="btnJoinRoom" class="btn-sec btn-sm">Masuk / Terapkan</button>
           <button id="btnNewRoom" class="btn-sec btn-sm">Room Baru</button>
         </div>
@@ -311,7 +311,7 @@
   <canvas id="canvas" hidden></canvas>
 
   <script>
-    const STORAGE_KEY = "faktur_qr_records_v3";
+    const STORAGE_KEY = "faktur_qr_records_v4";
     const PEER_PREFIX = "qrrecheck-room-v1-";
     const SLEEP_AFTER_MS = 22000;
 
@@ -327,8 +327,8 @@
 
     let stream = null, scanTimer = null, busyScan = false, lastSeenRaw = "", lastSeenAt = 0;
     let barcodeDetector = null, peer = null, hostConns = [], clientConn = null;
-    let heartbeatTimer = null, presenceSweepTimer = null;
-    const roomOperators = new Map(); // peerId -> { initial, role, state, lastSeen }
+    let heartbeatTimer = null, presenceSweepTimer = null, authTimer = null;
+    const roomOperators = new Map();
 
     const params = new URLSearchParams(location.search);
     let currentRole = params.get("role") === "hp" ? "hp" : (window.innerWidth < 768 ? "hp" : "laptop");
@@ -468,6 +468,7 @@
     function stopPresenceTimers() {
       if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
       if (presenceSweepTimer) { clearInterval(presenceSweepTimer); presenceSweepTimer = null; }
+      if (authTimer) { clearInterval(authTimer); authTimer = null; }
     }
 
     function sendPresence(state) {
@@ -476,6 +477,7 @@
           clientConn.send({
             type: "presence",
             initial: currentInitial || "HP",
+            pin: currentPin,
             state: state || (document.hidden ? "sleep" : "live")
           });
         } catch (_) {}
@@ -498,6 +500,12 @@
       if (peer) { try { peer.destroy(); } catch (_) {} peer = null; }
     }
 
+    function safeSend(conn, msg) {
+      const push = () => { try { conn.send(msg); } catch (_) {} };
+      if (conn.open) push();
+      else conn.once("open", push);
+    }
+
     function connectRoom() {
       destroyPeer();
       updateRoleUI();
@@ -516,26 +524,44 @@
         });
         peer.on("connection", (conn) => {
           conn.on("data", (msg) => {
-            if (msg?.type === "hello") {
-              if (currentPin && (msg.pin || "").trim() !== currentPin) {
-                try { conn.send({ type: "auth_fail", reason: "PIN room salah." }); } catch (_) {}
-                setTimeout(() => { try { conn.close(); } catch (_) {} }, 300);
+            if (!msg || typeof msg !== "object") return;
+
+            if (msg.type === "hello") {
+              const incomingPin = String(msg.pin || "").trim();
+              if (currentPin && incomingPin !== currentPin) {
+                safeSend(conn, { type: "auth_fail", reason: "PIN room salah." });
+                setBadge("PIN Ditolak", "err");
+                setTimeout(() => { try { conn.close(); } catch (_) {} }, 400);
                 return;
               }
               conn._authed = true;
-              conn._initial = (msg.initial || "HP").toUpperCase().slice(0, 8);
+              conn._initial = String(msg.initial || "HP").toUpperCase().slice(0, 8);
               if (!hostConns.includes(conn)) hostConns.push(conn);
-              roomOperators.set(conn.peer, { initial: conn._initial, role: "hp", state: msg.state || "live", lastSeen: Date.now() });
+              roomOperators.set(conn.peer, {
+                initial: conn._initial,
+                role: "hp",
+                state: msg.state === "sleep" ? "sleep" : "live",
+                lastSeen: Date.now()
+              });
               renderOperators();
               setBadge(`HP Aktif (${hostConns.length})`, "ok");
-              try { conn.send({ type: "auth_ok", room: currentRoom }); } catch (_) {}
+              document.getElementById("roomInfo").textContent = `HP ${conn._initial} terhubung.`;
+              safeSend(conn, { type: "auth_ok", room: currentRoom });
               return;
+            }
+
+            // Jika PIN kosong, lanjutkan saja walau belum sempat auth_ok
+            if (!conn._authed && !currentPin) {
+              conn._authed = true;
+              conn._initial = String(msg.initial || "HP").toUpperCase().slice(0, 8);
+              if (!hostConns.includes(conn)) hostConns.push(conn);
+              setBadge(`HP Aktif (${hostConns.length})`, "ok");
             }
             if (!conn._authed) return;
 
-            if (msg?.type === "presence") {
+            if (msg.type === "presence") {
               roomOperators.set(conn.peer, {
-                initial: (msg.initial || conn._initial || "HP").toUpperCase().slice(0, 8),
+                initial: String(msg.initial || conn._initial || "HP").toUpperCase().slice(0, 8),
                 role: "hp",
                 state: msg.state === "sleep" ? "sleep" : "live",
                 lastSeen: Date.now()
@@ -544,12 +570,18 @@
               return;
             }
 
-            if (msg?.type === "qr" && msg.raw) {
-              const op = (msg.initial || conn._initial || "HP").toUpperCase().slice(0, 8);
+            if (msg.type === "qr" && msg.raw) {
+              const op = String(msg.initial || conn._initial || "HP").toUpperCase().slice(0, 8);
               roomOperators.set(conn.peer, { initial: op, role: "hp", state: "live", lastSeen: Date.now() });
               renderOperators();
               const res = addQr(msg.raw, false, true, op);
-              try { conn.send({ type: "ack", ok: res.ok, tipeFaktur: res.tipeFaktur, nomorFaktur: res.nomorFaktur }); } catch (_) {}
+              safeSend(conn, {
+                type: "ack",
+                ok: res.ok,
+                reason: res.reason || "",
+                tipeFaktur: res.tipeFaktur || "",
+                nomorFaktur: res.nomorFaktur || ""
+              });
             }
           });
 
@@ -571,24 +603,44 @@
         peer.on("open", () => {
           clientConn = peer.connect(hostId, { reliable: true });
           clientConn.on("open", () => {
-            clientConn.send({
-              type: "hello",
-              initial: currentInitial || "HP",
-              pin: currentPin,
-              state: document.hidden ? "sleep" : "live"
-            });
+            const sendHello = () => {
+              try {
+                clientConn.send({
+                  type: "hello",
+                  initial: currentInitial || "HP",
+                  pin: currentPin,
+                  state: document.hidden ? "sleep" : "live"
+                });
+              } catch (_) {}
+            };
+            sendHello();
+            if (!currentPin) {
+              setBadge("Terhubung", "ok");
+              document.getElementById("roomInfoHp").textContent = `Terhubung ke ${currentRoom} (${currentInitial}, tanpa PIN).`;
+            }
+            clearInterval(authTimer);
+            authTimer = setInterval(() => {
+              if (clientConn?._authed) { clearInterval(authTimer); return; }
+              sendHello();
+            }, 1500);
             heartbeatTimer = setInterval(() => sendPresence(document.hidden ? "sleep" : "live"), 8000);
           });
           clientConn.on("data", (msg) => {
             if (msg?.type === "auth_ok") {
+              clientConn._authed = true;
+              clearInterval(authTimer);
               setBadge("Terhubung", "ok");
               document.getElementById("roomInfoHp").textContent = `Terhubung ke ${currentRoom} (${currentInitial}).`;
             } else if (msg?.type === "auth_fail") {
+              clearInterval(authTimer);
               setBadge("PIN Salah", "err");
               document.getElementById("roomInfoHp").textContent = msg.reason || "PIN room tidak sesuai.";
               setStatus("Gagal masuk room: PIN salah.");
             } else if (msg?.type === "ack") {
-              setStatus(`Terkirim ke Laptop • ${msg.nomorFaktur || ""} [${msg.tipeFaktur || ""}]`);
+              const info = msg.ok
+                ? `Terkirim ke Laptop • ${msg.nomorFaktur || ""} [${msg.tipeFaktur || ""}]`
+                : `Laptop menolak/duplikat • ${msg.nomorFaktur || ""} (${msg.reason || "cek format"})`;
+              setStatus(info);
             }
           });
           clientConn.on("close", () => { stopPresenceTimers(); setBadge("Terputus", "err"); });
@@ -607,6 +659,7 @@
             type: "qr",
             raw: rawQr,
             initial: currentInitial || "HP",
+            pin: currentPin,
             noFaktur: rec?.nomorFaktur || ""
           });
           return true;
@@ -733,10 +786,10 @@
 
     function addQr(rawQr, fromAuto = false, fromRemote = false, opInitial = null) {
       const rec = parseAndCheck(rawQr);
-      if (!rec) { if (!fromAuto) setStatus("QR bukan format faktur (#)."); return { ok: false }; }
+      if (!rec) { if (!fromAuto) setStatus("QR bukan format faktur (#)."); return { ok: false, reason: "format" }; }
       if (records.some(x => x.nomorFaktur === rec.nomorFaktur)) {
         if (!fromAuto) setStatus(`Duplikat: ${rec.nomorFaktur} (${rec.tipeFaktur}).`);
-        return { ok: false, tipeFaktur: rec.tipeFaktur, nomorFaktur: rec.nomorFaktur };
+        return { ok: false, reason: "duplikat", tipeFaktur: rec.tipeFaktur, nomorFaktur: rec.nomorFaktur };
       }
       const nextSeq = records.reduce((m, x) => Math.max(m, Number(x.seq) || 0), 0) + 1;
       const actor = (opInitial || currentInitial || "-").toUpperCase();
@@ -954,7 +1007,7 @@
       const val = document.getElementById("manualQr").value;
       const res = addQr(val, false, false);
       if (res.ok) { document.getElementById("manualQr").value = ""; closeModal("modalManual"); }
-      else document.getElementById("manualHint").textContent = "Format QR tidak valid atau duplikat.";
+      else document.getElementById("manualHint").textContent = res.reason === "duplikat" ? "Nomor faktur sudah ada (duplikat)." : "Format QR tidak valid.";
     };
 
     btnCsvLaptop.onclick = exportCsv;
